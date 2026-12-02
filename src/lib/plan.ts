@@ -6,6 +6,7 @@
 //   few active words -> Say it better.
 // - Old-answer redo (answer_reviews, 1/3/7/21 days) only Tue + Sat, or when one is 3+ days overdue; lowest score first.
 // - IELTS Speaking (Dec 2): Mon + Thu Part 2 cue card, Sat mini mock (ielts.ts ieltsPlanSlot); ticks when a session is saved that day.
+// - IELTS Reading (Dec 3): Wednesday mini-passage (ieltsReadingKit.ts readingPlanSlot); ticks when a Reading session is saved that day.
 // - IELTS Writing (Dec 2): Friday Task 2 essay (ieltsWritingKit.ts writingPlanSlot); ticks when a Writing session is saved that day.
 // - Streak = the daily question + the due reviews done (DailyPlan.streakDay).
 // The plan's items are fixed when it is built (once per local day); the done flags are re-derived from saved activity.
@@ -15,6 +16,7 @@ import type { ReminderKind } from './reminders';
 import { pickReminderFor } from './reminderPick';
 import { ieltsDoneOn, ieltsPlanSlot } from './ielts';
 import { ieltsWritingDoneOn, writingPlanSlot } from './ieltsWritingKit';
+import { ieltsReadingDoneOn, readingPlanSlot } from './ieltsReadingKit';
 import type { AnswerReview, AppState, DailyPlan, Entry, PlanExtra, PlanItem } from './types';
 
 export const REVIEW_CAP = 8;
@@ -187,6 +189,8 @@ export function buildPlan(s: AppState, today = todayStr()): DailyPlan {
     if (slot) items.push({ id: 'ielts', kind: 'ielts', title: slot.title, detail: slot.detail, mins: slot.mins, link: slot.link, done: false });
     const wslot = writingPlanSlot(today);
     if (wslot) items.push({ id: 'ielts-writing', kind: 'ielts-writing', title: wslot.title, detail: wslot.detail, mins: wslot.mins, link: wslot.link, done: false });
+    const rslot = readingPlanSlot(today);
+    if (rslot) items.push({ id: 'ielts-reading', kind: 'ielts-reading', title: rslot.title, detail: rslot.detail, mins: rslot.mins, link: rslot.link, done: false });
   }
   const now = Date.now();
   return refreshPlan(s, { date: today, items, light, ...(weak ? { weak } : {}), ...(q ? { question: q.question } : {}), streak: 0, questionDone: false, reviewsDone: false, streakDay: false, leftText: '', leftMins: 0, reviewsLeft: 0, createdAt: now, updatedAt: now }, today);
@@ -221,6 +225,7 @@ export function refreshPlan(s: AppState, p: DailyPlan, today = p.date): DailyPla
       : i.kind === 'redo' ? (s.answerReviews || []).some((r) => r.answerId === i.answerId && r.lastReviewedOn === p.date)
       : i.kind === 'ielts' ? ieltsDoneOn(s, p.date)
       : i.kind === 'ielts-writing' ? ieltsWritingDoneOn(s, p.date)
+      : i.kind === 'ielts-reading' ? ieltsReadingDoneOn(s, p.date)
       : extraDone(s, i.extra, p.date);
     const keep = i.done || done; // once ticked, stays ticked
     return keep === i.done ? i : { ...i, done: keep, doneAt: keep ? now : undefined };
@@ -235,6 +240,7 @@ export function refreshPlan(s: AppState, p: DailyPlan, today = p.date): DailyPla
     if (i.kind === 'extra') { parts.push('1 drill'); mins += i.mins; }
     if (i.kind === 'ielts') { parts.push('1 IELTS speaking'); mins += i.mins; }
     if (i.kind === 'ielts-writing') { parts.push('1 IELTS essay'); mins += i.mins; }
+    if (i.kind === 'ielts-reading') { parts.push('1 IELTS reading'); mins += i.mins; }
   }
   const streakDay = questionDone && items.every((i) => i.kind !== 'reviews' || i.done);
   const completed = items.every((i) => i.done);

@@ -5,7 +5,7 @@ import { useStore } from '../lib/store';
 import { useTodayPlan } from '../lib/usePlan';
 import { planMessage } from '../lib/plan';
 
-const ICON: Record<string, string> = { question: '🎙️', reviews: '📚', redo: '🔁', extra: '⚡', ielts: '🎓', 'ielts-writing': '✍️' };
+const ICON: Record<string, string> = { question: '🎙️', reviews: '📚', redo: '🔁', extra: '⚡', ielts: '🎓', 'ielts-writing': '✍️', 'ielts-reading': '📖' };
 const CONFETTI = ['🎉', '✨', '🔥', '⭐', '🎊', '💪', '🗣️'];
 
 export default function DailyPlanCard() {

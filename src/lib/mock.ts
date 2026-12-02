@@ -169,6 +169,16 @@ export function mockResponse(task: string, turns: GeminiTurn[]): unknown {
       return LISTEN_DRILL;
     case 'pronunciation':
       return mockPronunciation(last);
+    case 'ielts-reading-explain': {
+      const right = last.match(/Correct answer: "([^"]*)"/)?.[1] || '';
+      const his = last.match(/Learner's answer: "([^"]*)"/)?.[1] || '(blank)';
+      const ng = right === 'NOT GIVEN', fl = right === 'FALSE';
+      return {
+        explanation: `"${right}" is right because the paragraph ${ng ? 'never mentions this point' : fl ? 'says the opposite of the statement' : 'says the same thing in different words'}. You chose "${his}". [demo]`,
+        trapType: ng ? 'FALSE vs NOT GIVEN' : fl ? 'Contradiction missed' : 'Synonym trap',
+        tip: ng ? 'If the text is silent on it, it is NOT GIVEN, not FALSE.' : 'Underline the key words, then find their synonyms in the paragraph.',
+      };
+    }
     case 'ielts-writing-outline': {
       const t2 = /Task 2/.test(last);
       return {

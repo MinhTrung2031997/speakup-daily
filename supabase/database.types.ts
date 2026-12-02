@@ -830,6 +830,12 @@ export type Database = {
         Update: { user_id?: string; target_band?: string; track?: string; updated_at?: string }
         Relationships: []
       }
+      ielts_reading_sessions: {
+        Row: { id: string; user_id: string; session_date: string; track: string; passage_id: string; passage_title: string; timed: boolean; duration_sec: number; correct_count: number; total_count: number; estimated_band: number | null; answers: Json; explains: Json; created_at: string }
+        Insert: { id?: string; user_id?: string; session_date: string; track: string; passage_id: string; passage_title?: string; timed?: boolean; duration_sec?: number; correct_count: number; total_count: number; estimated_band?: number | null; answers?: Json; explains?: Json; created_at?: string }
+        Update: { id?: string; user_id?: string; session_date?: string; track?: string; passage_id?: string; passage_title?: string; timed?: boolean; duration_sec?: number; correct_count?: number; total_count?: number; estimated_band?: number | null; answers?: Json; explains?: Json; created_at?: string }
+        Relationships: []
+      }
       ielts_writing_sessions: {
         Row: { id: string; user_id: string; session_date: string; task_type: string; prompt_id: string; prompt_title: string; target_band: string; essay_text: string; word_count: number; duration_sec: number; timed: boolean; overall_band: number | null; criteria: Json; eval: Json; outline: Json | null; revision_of: string | null; created_at: string }
         Insert: { id?: string; user_id?: string; session_date: string; task_type: string; prompt_id: string; prompt_title?: string; target_band: string; essay_text?: string; word_count?: number; duration_sec?: number; timed?: boolean; overall_band?: number | null; criteria?: Json; eval?: Json; outline?: Json | null; revision_of?: string | null; created_at?: string }

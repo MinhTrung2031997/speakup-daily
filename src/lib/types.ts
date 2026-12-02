@@ -303,6 +303,8 @@ export interface AppState {
   ieltsSpeaking: IeltsSpeakingSession[];
   /** IELTS Writing sessions (ielts_writing_sessions), oldest first. */
   ieltsWriting: IeltsWritingSession[];
+  /** IELTS Reading sessions (ielts_reading_sessions), oldest first. */
+  ieltsReading: IeltsReadingSession[];
   sounds: SoundItem[];
   /** Saved mic recordings (recordings table + private bucket), oldest first. Kept permanently. */
   recordings: RecordingItem[];
@@ -604,7 +606,7 @@ export interface PartnerState {
 }
 
 // ---- Today's plan ----
-export type PlanItemKind = 'question' | 'reviews' | 'redo' | 'extra' | 'ielts' | 'ielts-writing';
+export type PlanItemKind = 'question' | 'reviews' | 'redo' | 'extra' | 'ielts' | 'ielts-writing' | 'ielts-reading';
 /** The rotating extra, picked from the weakest area in the last 7 days. */
 export type PlanExtra = 'speed' | 'voice' | 'listen' | 'scene' | 'discord' | 'say';
 export interface PlanItem {
@@ -731,5 +733,29 @@ export interface IeltsWritingSession {
   eval: IeltsWritingEval;
   /** Set when this is a revised re-submit of an earlier session. */
   revisionOf?: string;
+  createdAt: number;
+}
+
+// ---------- IELTS track (module 3: Reading) ----------
+export type IeltsReadingTrack = 'academic' | 'general';
+export type IeltsReadingQType = 'tfng' | 'mcq' | 'heading' | 'gap';
+export interface IeltsReadingAnswer { qid: string; type: IeltsReadingQType; answer: string; correct: boolean }
+export interface IeltsReadingWhy { explanation: string; trapType: string; tip: string }
+export interface IeltsReadingSession {
+  id: string;
+  date: string;
+  track: IeltsReadingTrack;
+  passageId: string;
+  passageTitle: string;
+  timed: boolean;
+  /** Seconds spent (pauses excluded). */
+  durationSec: number;
+  correct: number;
+  total: number;
+  /** estimateReadingBand(correct, total, track). */
+  band: number;
+  answers: IeltsReadingAnswer[];
+  /** "Ask why" AI explanations, by question id. */
+  explains?: Record<string, IeltsReadingWhy>;
   createdAt: number;
 }

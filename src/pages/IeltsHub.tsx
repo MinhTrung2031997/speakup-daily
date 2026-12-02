@@ -1,5 +1,5 @@
 // IELTS Hub: goal (target band + track, ielts_goals), 4-skill band tracker with the official overall rounding
-// (average of the scored skills), Speaking + Writing live (trend + recent sessions); Reading / Listening are "coming next".
+// (average of the scored skills), Speaking + Writing + Reading live (trend + recent sessions); Listening is "coming next".
 import { Link } from 'react-router-dom';
 import { useStore } from '../lib/store';
 import { fmtBand, goalOf, IELTS_TARGETS, IELTS_TRACKS, ieltsPlanSlot, MODE_LABEL, overallBand, setById, skillBands, speakingTrend } from '../lib/ielts';
@@ -10,9 +10,9 @@ import { PageTitle } from '../components/ui';
 import IeltsTrend from '../components/IeltsTrend';
 import { task1For, WRITING_META, writingPlanSlot, writingTrend } from '../lib/ieltsWritingKit';
 import Icon from '../components/Icon';
+import { readingPlanSlot, readingTrackFor, readingTrend, TRACK_LABEL } from '../lib/ieltsReadingKit';
 
 const NEXT = [
-  { key: 'reading', emoji: '📖', name: 'Reading', desc: 'Timed passages with True / False / Not Given, Matching Headings and Summary Completion, showing the exact proof sentence.' },
   { key: 'listening', emoji: '🎧', name: 'Listening', desc: 'Section 1–4 recordings in different accents, played once like the exam, with the distractor traps highlighted afterwards.' },
 ] as const;
 
@@ -29,6 +29,10 @@ export default function IeltsHub() {
   const wTrend = writingTrend(state);
   const wLatest = [...state.ieltsWriting].sort((a, b) => b.createdAt - a.createdAt);
   const t1 = task1For(goal.track);
+  const rslot = readingPlanSlot(todayStr());
+  const rTrend = readingTrend(state);
+  const rLatest = [...(state.ieltsReading || [])].sort((a, b) => b.createdAt - a.createdAt);
+  const rTrack = readingTrackFor(goal.track);
   const setGoal = (patch: Partial<IeltsGoal>) => update((s) => ({ ...s, ieltsGoal: { ...goalOf(s), ...patch, updatedAt: Date.now() } }));
   const target = Number(goal.targetBand);
 
@@ -55,7 +59,7 @@ export default function IeltsHub() {
           </div>
           <div className="min-w-0 flex-1 text-sm text-slate-600 dark:text-slate-300">
             <p>Target <span className="font-semibold text-emerald-600 dark:text-emerald-400">{goal.targetBand}</span> · {goal.track}</p>
-            <p className="muted text-xs">{scored ? `Average of ${scored} scored skill${scored > 1 ? 's' : ''}, rounded the IELTS way (.25 → .5, .75 → next band).` : 'Do a Speaking mock or a Writing task to get your first band.'}{scored > 0 && scored < 4 ? ' It becomes a real overall once all 4 skills have a score.' : ''}</p>
+            <p className="muted text-xs">{scored ? `Average of ${scored} scored skill${scored > 1 ? 's' : ''}, rounded the IELTS way (.25 → .5, .75 → next band).` : 'Do a Speaking mock, a Writing task or a Reading passage to get your first band.'}{scored > 0 && scored < 4 ? ' It becomes a real overall once all 4 skills have a score.' : ''}</p>
           </div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -119,12 +123,37 @@ export default function IeltsHub() {
         )}
       </section>
 
+      <section className="card space-y-3" data-testid="ielts-reading-card">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="h-section">📖 Reading</h2>
+            <p className="muted text-sm">Timed passages with True / False / Not Given, multiple choice, matching headings and gap-fill, then the exact proof sentence and paraphrase map for every answer.</p>
+          </div>
+          <div className="text-right">
+            <span className="text-3xl font-bold text-blue-600 dark:text-blue-400" data-testid="hub-reading-band">{fmtBand(bands.reading)}</span>
+            <p className="muted text-[11px]" data-testid="hub-reading-count">{rLatest.length} session{rLatest.length === 1 ? '' : 's'}</p>
+          </div>
+        </div>
+        {rslot && <p className="rounded-xl bg-blue-50 p-2 text-sm text-blue-800 dark:bg-blue-950/40 dark:text-blue-200">📅 In today's plan: {rslot.title}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Link to="/ielts/reading" className="btn-primary !py-1.5 text-sm" data-testid="hub-reading-start">📖 Start a passage · {TRACK_LABEL[rTrack]}</Link>
+        </div>
+        {rTrend.length > 0 && <IeltsTrend points={rTrend} target={target} />}
+        {rLatest.length > 0 && (
+          <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+            {rLatest.slice(0, 4).map((h) => (
+              <li key={h.id}><Link to={`/ielts/reading?session=${h.id}`} className="flex items-center gap-3 py-2"><span className="w-9 font-bold text-blue-600 dark:text-blue-400">{fmtBand(h.band)}</span><span className="flex-1">{h.passageTitle} <span className="muted text-xs">· {h.correct}/{h.total} · {prettyDate(h.date)}</span></span></Link></li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {NEXT.map((n) => (
         <section key={n.key} className="card flex gap-3 opacity-90" data-testid={`coming-${n.key}`}>
           <span className="text-2xl">{n.emoji}</span>
           <div className="flex-1">
             <div className="flex items-center gap-2"><h2 className="font-semibold">{n.name}</h2><span className="chip bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">Coming next</span></div>
-            <p className="muted text-sm">{n.desc}{n.key !== 'listening' && goal.track === 'General Training' ? ' Matched to General Training.' : ''}</p>
+            <p className="muted text-sm">{n.desc}</p>
           </div>
         </section>
       ))}

@@ -2,6 +2,7 @@ import { SpeedTrend } from '../components/SpeedTrend';
 import IeltsTrend from '../components/IeltsTrend';
 import { fmtBand, goalOf, overallBand, skillBands, speakingTrend } from '../lib/ielts';
 import { writingTrend } from '../lib/ieltsWritingKit';
+import { readingTrend } from '../lib/ieltsReadingKit';
 import { Link } from 'react-router-dom';
 import { useStore } from '../lib/store';
 import { addDays, lastNDays, todayStr } from '../lib/date';
@@ -78,7 +79,7 @@ export default function Progress() {
           <h2 className="h-section text-base">🎓 IELTS bands <span className="ml-1 text-blue-600 dark:text-blue-400" data-testid="progress-ielts-overall">{fmtBand(overallBand(Object.values(skillBands(state))))}</span></h2>
           <Link to="/ielts" className="btn-soft !py-1.5 text-sm">IELTS Hub</Link>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-3">
           <div data-testid="progress-ielts-speaking">
             <p className="text-sm font-medium">🗣️ Speaking <span className="text-blue-600 dark:text-blue-400">{fmtBand(skillBands(state).speaking)}</span></p>
             {speakingTrend(state).length ? <IeltsTrend points={speakingTrend(state)} target={Number(goalOf(state).targetBand)} /> : <p className="muted text-sm">Do an IELTS Speaking mock (or just the Part 2 cue card) to see your band here.</p>}
@@ -86,6 +87,10 @@ export default function Progress() {
           <div data-testid="progress-ielts-writing">
             <p className="text-sm font-medium">✍️ Writing <span className="text-blue-600 dark:text-blue-400">{fmtBand(skillBands(state).writing)}</span></p>
             {writingTrend(state).length ? <IeltsTrend points={writingTrend(state)} target={Number(goalOf(state).targetBand)} /> : <p className="muted text-sm">Write a Task 1 or Task 2 response to see your Writing band here.</p>}
+          </div>
+          <div data-testid="progress-ielts-reading">
+            <p className="text-sm font-medium">📖 Reading <span className="text-blue-600 dark:text-blue-400">{fmtBand(skillBands(state).reading)}</span></p>
+            {readingTrend(state).length ? <IeltsTrend points={readingTrend(state)} target={Number(goalOf(state).targetBand)} /> : <p className="muted text-sm">Do a timed Reading passage to see your Reading band here.</p>}
           </div>
         </div>
       </section>

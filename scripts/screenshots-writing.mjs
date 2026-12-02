@@ -127,7 +127,7 @@ try {
   // ---- Hub ----
   await page.evaluate(() => [...document.querySelectorAll('nav a')].find((a) => a.getAttribute('href') === '/ielts').click());
   await page.waitForSelector('[data-testid="ielts-writing-card"]', { timeout: 15000 });
-  ok('hub: Writing card live, Reading + Listening still coming next', (await count('[data-testid^="coming-"]')) === 2 && !(await page.$('[data-testid="coming-writing"]')));
+  ok('hub: Writing + Reading cards live, only Listening coming next', (await count('[data-testid^="coming-"]')) === 1 && !!(await page.$('[data-testid="coming-listening"]')) && !(await page.$('[data-testid="coming-writing"]')));
   await clickChip('ielts-goal', '6.5');
   await clickChip('ielts-goal', 'General Training');
   await sleep(1500);
@@ -283,10 +283,10 @@ try {
   await page.waitForSelector('[data-testid="skill-writing"]', { timeout: 30000 });
   const wb = await txt('[data-testid="skill-writing"]');
   ok('hub tracker: Writing = latest session band (after reload)', wb.startsWith(overall3), `${wb} vs ${overall3}`);
-  const spk = parseFloat(await txt('[data-testid="skill-speaking"]'));
   const hubOverall = await txt('[data-testid="ielts-hub-overall"]');
-  const exp = Number.isFinite(spk) ? (() => { const a = (spk + parseFloat(overall3)) / 2, w = Math.floor(a), f = a - w; return f >= 0.75 ? w + 1 : f >= 0.25 ? w + 0.5 : w; })() : parseFloat(overall3);
-  ok('hub overall = official rounding of Speaking + Writing', parseFloat(hubOverall) === exp && /Average of 2 scored skills/.test(await txt('[data-testid="ielts-tracker"]')) === Number.isFinite(spk), `S ${spk} W ${overall3} -> ${hubOverall}`);
+  const skillVals = (await Promise.all(['speaking', 'writing', 'reading', 'listening'].map((k) => txt(`[data-testid="skill-${k}"]`)))).map((t) => parseFloat(t)).filter((x) => Number.isFinite(x));
+  const exp = (() => { const a = skillVals.reduce((x, y) => x + y, 0) / skillVals.length, w = Math.floor(a), f = a - w; return f >= 0.75 ? w + 1 : f >= 0.25 ? w + 0.5 : w; })();
+  ok('hub overall = official rounding of all scored skills', parseFloat(hubOverall) === exp && new RegExp(`Average of ${skillVals.length} scored skill`).test(await txt('[data-testid="ielts-tracker"]')), `${skillVals.join('+')} -> ${hubOverall}`);
   ok('hub Writing card: band, count, trend, recent', (await txt('[data-testid="hub-writing-band"]')) === overall3 && /\d+ sessions?/.test(await txt('[data-testid="hub-writing-count"]')) && !!(await page.$('[data-testid="ielts-writing-card"] [data-testid="ielts-trend"]')) && (await count('[data-testid="ielts-writing-card"] li')) >= 3);
   await shot(`${PREFIX}-9-hub`);
   await page.goto(`${BASE}/progress`, { waitUntil: 'networkidle0' });

@@ -7,8 +7,10 @@ import { ieltsPart2PrepHintPrompt, ieltsPart3FollowUpPrompt, ieltsSpeakingEvalPr
 import { promptBand, roundIelts } from './ielts';
 import { ieltsWritingEvalPrompt, ieltsWritingOutlinePrompt } from './ieltsWriting';
 import { countWords, findPrompt, promptText, WRITING_META } from './ieltsWritingKit';
+import { ieltsReadingExplainPrompt } from './ieltsReading';
+import { passageById } from './ieltsReadingKit';
 import type { UsageLevel } from './learnPrompts';
-import type { AnswerOptions, DeepUpgrade, IeltsBand, IeltsSpeakingEval, IeltsTargetBand, IeltsWritingEval, IeltsWritingFixCategory, IeltsWritingOutline, IeltsWritingTask, BuilderLength, BuilderLevel, BuilderPart, ChatFeedback, ChatMessage, Correction, ListenDrill, ListenLine, PhraseItem, Profile, PronunciationResult, PronWord, QuestionType, RetellResult, RetryResult, Upgrade } from './types';
+import type { AnswerOptions, DeepUpgrade, IeltsBand, IeltsSpeakingEval, IeltsTargetBand, IeltsReadingWhy, IeltsWritingEval, IeltsWritingFixCategory, IeltsWritingOutline, IeltsWritingTask, BuilderLength, BuilderLevel, BuilderPart, ChatFeedback, ChatMessage, Correction, ListenDrill, ListenLine, PhraseItem, Profile, PronunciationResult, PronWord, QuestionType, RetellResult, RetryResult, Upgrade } from './types';
 
 const TONE = `You are "Coach Mia", a warm, encouraging English speaking coach for a Vietnamese learner (around B1–B2).
 The learner knows a lot of vocabulary but struggles to USE it naturally and logically when speaking.
@@ -1055,4 +1057,22 @@ export async function ieltsWritingEvaluate(cfg: GeminiConfig, p: { promptId: str
     phrases: phraseList(r.phrases).slice(0, 5),
     encouragement: str(r.encouragement),
   };
+}
+
+// ---------- IELTS Reading (EL's ieltsReading.ts "Ask why" prompt) ----------
+/** Tailored explanation of a Reading answer (why the right answer matches the text + the trap he fell into). */
+export async function ieltsReadingExplain(cfg: GeminiConfig, p: { passageId: string; questionId: string; userAnswer: string }): Promise<IeltsReadingWhy> {
+  const passage = passageById(p.passageId);
+  const q = passage?.questions.find((x) => x.id === p.questionId);
+  if (!passage || !q) throw new Error('Unknown IELTS Reading question.');
+  const para = passage.paragraphs.find((x) => x.id === q.evidenceParagraph);
+  const question = q.type === 'heading' ? `${q.prompt} (Paragraph ${q.paragraphId || q.evidenceParagraph}) Options: ${(q.options || []).join(' | ')}`
+    : q.type === 'mcq' ? `${q.prompt} Options: ${(q.options || []).join(' | ')}`
+    : q.type === 'gap' ? `${q.prompt} (${q.wordLimit || 'word limit'})`
+    : `${q.prompt} (TRUE / FALSE / NOT GIVEN)`;
+  const prompt = ieltsReadingExplainPrompt({ passageTitle: passage.title, paragraphText: para?.text || '', question, userAnswer: p.userAnswer.trim().slice(0, 200), correctAnswer: q.answer });
+  const r = await generateJSON<Record<string, unknown>>(cfg, 'ielts-reading-explain', TONE, [{ role: 'user', text: prompt }], 0.4);
+  const explanation = str(r.explanation);
+  if (!explanation) throw new Error('The AI did not return an explanation. Please try again.');
+  return { explanation, trapType: str(r.trapType), tip: str(r.tip) };
 }

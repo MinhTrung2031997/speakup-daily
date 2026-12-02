@@ -136,7 +136,7 @@ try {
   await page.evaluate(() => [...document.querySelectorAll('nav a')].find((a) => a.getAttribute('href') === '/ielts').click());
   await page.waitForSelector('[data-testid="ielts-tracker"]', { timeout: 15000 });
   ok('hub: 4 skills + overall', (await count('[data-testid^="skill-"]')) === 4 && !!(await page.$('[data-testid="ielts-hub-overall"]')));
-  ok('hub: Reading / Listening coming next (Writing is live)', (await count('[data-testid^="coming-"]')) === 2 && !!(await page.$('[data-testid="ielts-writing-card"]')));
+  ok('hub: only Listening coming next (Writing + Reading are live)', (await count('[data-testid^="coming-"]')) === 1 && !!(await page.$('[data-testid="ielts-writing-card"]')) && !!(await page.$('[data-testid="ielts-reading-card"]')));
   await clickChip('ielts-goal', '7.0');
   await clickChip('ielts-goal', 'General Training');
   await sleep(2500);
@@ -240,9 +240,9 @@ try {
   await page.waitForSelector('[data-testid="skill-speaking"]', { timeout: 30000 });
   const sp = await txt('[data-testid="skill-speaking"]');
   ok('hub tracker shows the new Speaking band after reload', sp.startsWith(overall), sp);
-  const wr = parseFloat(await txt('[data-testid="skill-writing"]'));
-  const hubWant = Number.isFinite(wr) ? (() => { const a = (parseFloat(overall) + wr) / 2, w = Math.floor(a), f = a - w; return f >= 0.75 ? w + 1 : f >= 0.25 ? w + 0.5 : w; })() : parseFloat(overall);
-  ok('hub overall from scored skills (Speaking + Writing)', parseFloat(await txt('[data-testid="ielts-hub-overall"]')) === hubWant, `S ${overall} W ${wr} -> ${await txt('[data-testid="ielts-hub-overall"]')}`);
+  const skillVals = (await Promise.all(['speaking', 'writing', 'reading', 'listening'].map((k) => txt(`[data-testid="skill-${k}"]`)))).map((t) => parseFloat(t)).filter((x) => Number.isFinite(x));
+  const hubWant = (() => { const a = skillVals.reduce((x, y) => x + y, 0) / skillVals.length, w = Math.floor(a), f = a - w; return f >= 0.75 ? w + 1 : f >= 0.25 ? w + 0.5 : w; })();
+  ok('hub overall from all scored skills', parseFloat(await txt('[data-testid="ielts-hub-overall"]')) === hubWant, `${skillVals.join('+')} -> ${await txt('[data-testid="ielts-hub-overall"]')}`);
   ok('hub trend', !!(await page.$('[data-testid="ielts-trend"]')));
   await shot(`${PREFIX}-9-hub-after`);
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle0' });
