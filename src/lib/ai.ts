@@ -3,8 +3,10 @@ import * as LP from './learnPrompts';
 import * as SB from './sayItBetter';
 import * as WH from './wordHunt';
 import { deepUpgradePrompt, suggestedAnswerBandPrompt, targetWordRange } from './upgrade';
+import { ieltsPart2PrepHintPrompt, ieltsPart3FollowUpPrompt, ieltsSpeakingEvalPrompt, type CueCard, type SpeakingTurn } from './ieltsSpeaking';
+import { promptBand, roundIelts } from './ielts';
 import type { UsageLevel } from './learnPrompts';
-import type { AnswerOptions, DeepUpgrade, IeltsBand, BuilderLength, BuilderLevel, BuilderPart, ChatFeedback, ChatMessage, Correction, ListenDrill, ListenLine, PhraseItem, Profile, PronunciationResult, PronWord, QuestionType, RetellResult, RetryResult, Upgrade } from './types';
+import type { AnswerOptions, DeepUpgrade, IeltsBand, IeltsSpeakingEval, IeltsTargetBand, BuilderLength, BuilderLevel, BuilderPart, ChatFeedback, ChatMessage, Correction, ListenDrill, ListenLine, PhraseItem, Profile, PronunciationResult, PronWord, QuestionType, RetellResult, RetryResult, Upgrade } from './types';
 
 const TONE = `You are "Coach Mia", a warm, encouraging English speaking coach for a Vietnamese learner (around B1–B2).
 The learner knows a lot of vocabulary but struggles to USE it naturally and logically when speaking.
@@ -884,6 +886,7 @@ export async function deepUpgrade(
     ielts: {
       overall: halfBand(ie.overall),
       summary: str(ie.summary),
+      blocker: str(ie.blocker),
       fluency: sub('fluency'),
       vocabulary: sub('vocabulary'),
       grammar: sub('grammar'),
@@ -948,5 +951,55 @@ export async function bandSuggestedAnswer(
     parts: parts.length ? parts : [{ slot: 'Answer', text: answer }],
     bandNotes: arr<unknown>(r.bandNotes).map((x) => str(x)).filter(Boolean).slice(0, 4),
     phrases: (exact.length ? exact : all).slice(0, 5),
+  };
+}
+
+// ---------- IELTS Speaking (EL's ieltsSpeaking.ts prompts) ----------
+export async function ieltsPrepHint(cfg: GeminiConfig, card: CueCard, notes: string): Promise<{ cues: string[]; transitions: string[] }> {
+  const r = await generateJSON<Record<string, unknown>>(cfg, 'ielts-prep', TONE, [{ role: 'user', text: ieltsPart2PrepHintPrompt(card, notes.trim()) }], 0.6);
+  const cues = arr<unknown>(r.cues).map((x) => str(x)).filter(Boolean).slice(0, 4);
+  const transitions = arr<unknown>(r.transitions).map((x) => str(x)).filter(Boolean).slice(0, 3);
+  if (!cues.length) throw new Error('The AI did not return any cues. Please try again.');
+  return { cues, transitions };
+}
+
+export async function ieltsFollowUp(cfg: GeminiConfig, topic: string, lastQuestion: string, lastAnswer: string): Promise<string> {
+  const r = await generateJSON<Record<string, unknown>>(cfg, 'ielts-followup', TONE, [{ role: 'user', text: ieltsPart3FollowUpPrompt(topic, lastQuestion, lastAnswer.trim() || '(no answer)') }], 0.7);
+  const q = str(r.followUp).replace(/^["“]|["”]$/g, '').trim();
+  if (!q) throw new Error('No follow-up question.');
+  return q;
+}
+
+/** Band report. The overall band is recomputed from the 4 criteria with the official rounding (roundIelts). */
+export async function ieltsEvaluate(cfg: GeminiConfig, p: { topic: string; turns: SpeakingTurn[]; targetBand: IeltsTargetBand; pronunciationScore?: number }): Promise<IeltsSpeakingEval> {
+  const prompt = ieltsSpeakingEvalPrompt({ topic: p.topic, turns: p.turns, targetBand: promptBand(p.targetBand), ...(typeof p.pronunciationScore === 'number' ? { pronunciationScore: p.pronunciationScore } : {}) });
+  const r = await generateJSON<Record<string, unknown>>(cfg, 'ielts-eval', TONE, [{ role: 'user', text: prompt }], 0.4);
+  const c = (r.criteria || {}) as Record<string, unknown>;
+  const crit = (k: string) => {
+    const o = (c[k] || {}) as Record<string, unknown>;
+    const n = Number(o.band);
+    return { band: Number.isFinite(n) && n > 0 ? Math.min(9, Math.max(1, Math.round(n * 2) / 2)) : 0, note: str(o.note) };
+  };
+  const criteria = { fluency: crit('fluency'), vocabulary: crit('vocabulary'), grammar: crit('grammar'), pronunciation: crit('pronunciation') };
+  const scored = Object.values(criteria).map((x) => x.band).filter((b) => b > 0);
+  if (!scored.length) throw new Error('The AI did not return band scores. Please try again.');
+  const overall = roundIelts(scored.reduce((a, b) => a + b, 0) / scored.length);
+  const w = (r.weakestUpgrade || {}) as Record<string, unknown>;
+  const parts = new Set(p.turns.map((t) => t.part));
+  return {
+    overall,
+    targetBand: p.targetBand,
+    criteria,
+    pronunciationSource: typeof p.pronunciationScore === 'number' ? 'audio' : 'text',
+    partNotes: arr<Record<string, unknown>>(r.partNotes)
+      .map((n) => ({ part: (Number(n?.part) === 2 ? 2 : Number(n?.part) === 3 ? 3 : 1) as 1 | 2 | 3, strength: str(n?.strength), fix: str(n?.fix) }))
+      .filter((n) => parts.has(n.part) && (n.strength || n.fix)),
+    topBlockers: arr<unknown>(r.topBlockers).map((x) => str(x)).filter(Boolean).slice(0, 3),
+    weakestUpgrade: {
+      question: str(w.question), original: str(w.original), upgraded: str(w.upgraded),
+      changes: arr<Record<string, unknown>>(w.changes).map((x) => ({ from: str(x?.from), to: str(x?.to), why: str(x?.why) })).filter((x) => x.to).slice(0, 5),
+    },
+    phrases: phraseList(r.phrases).slice(0, 5),
+    encouragement: str(r.encouragement),
   };
 }

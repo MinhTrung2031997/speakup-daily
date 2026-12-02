@@ -824,6 +824,18 @@ export type Database = {
         Update: { id?: string; user_id?: string; answer_id?: string; data?: Json; created_at?: string }
         Relationships: []
       }
+      ielts_goals: {
+        Row: { user_id: string; target_band: string; track: string; updated_at: string }
+        Insert: { user_id?: string; target_band?: string; track?: string; updated_at?: string }
+        Update: { user_id?: string; target_band?: string; track?: string; updated_at?: string }
+        Relationships: []
+      }
+      ielts_speaking_sessions: {
+        Row: { id: string; user_id: string; session_date: string; set_id: string; mode: string; target_band: string; turns: Json; prep_notes: string; prep_hint: Json | null; eval: Json; overall: number | null; fluency: number | null; vocabulary: number | null; grammar: number | null; pronunciation: number | null; part2_audio_path: string | null; created_at: string }
+        Insert: { id?: string; user_id?: string; session_date: string; set_id: string; mode: string; target_band: string; turns?: Json; prep_notes?: string; prep_hint?: Json | null; eval?: Json; overall?: number | null; fluency?: number | null; vocabulary?: number | null; grammar?: number | null; pronunciation?: number | null; part2_audio_path?: string | null; created_at?: string }
+        Update: { id?: string; user_id?: string; session_date?: string; set_id?: string; mode?: string; target_band?: string; turns?: Json; prep_notes?: string; prep_hint?: Json | null; eval?: Json; overall?: number | null; fluency?: number | null; vocabulary?: number | null; grammar?: number | null; pronunciation?: number | null; part2_audio_path?: string | null; created_at?: string }
+        Relationships: []
+      }
       quickfire_rounds: {
         Row: { id: string; user_id: string; round_date: string; level: string; start_limit: number; avg_start: number | null; fillers_per_min: number | null; longest_pause: number | null; misses: number; answers: Json; best_index: number | null; worst_index: number | null; filler_source: string; created_at: string }
         Insert: { id?: string; user_id?: string; round_date: string; level?: string; start_limit?: number; avg_start?: number | null; fillers_per_min?: number | null; longest_pause?: number | null; misses?: number; answers?: Json; best_index?: number | null; worst_index?: number | null; filler_source?: string; created_at?: string }

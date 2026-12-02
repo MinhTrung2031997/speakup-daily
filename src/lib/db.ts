@@ -16,7 +16,8 @@ import { supabase } from './supabase';
 import { cleanPhrase } from './diff';
 import { isUuid, todayStr, uid } from './date';
 import { getDemoMode } from './gemini';
-import type {
+import { IELTS_TARGETS } from './ielts';
+import type { IeltsGoal, IeltsSpeakingSession, IeltsTargetBand,
   ReplayInfo,
   AppState, BuilderInfo, ListenSession, ChatFeedback, ChatMessage, ChatSession, DailyQuestion, Entry, FluencyStats, Phrase, Profile,
   PronunciationResult, RecordingItem, RecordingKind, RetryResult, ReviewLog, Settings, ShadowAttemptInput, SoundItem, SuggestedAnswer, Topic, Upgrade, WordSession, SaySession, HuntDay, HuntUse, OverusedSwap, PartnerSession, StoryEntry, DailyPlan, PlanItem, AnswerReview, QuickFireRound, DeepUpgrade,
@@ -228,6 +229,43 @@ function quickfireFromRow(r: QuickfireRowIn): QuickFireRound {
     answers: (Array.isArray(r.answers) ? r.answers : []) as unknown as QuickFireRound['answers'],
     bestIndex: r.best_index, worstIndex: r.worst_index,
     fillerSource: (['gemini', 'chrome', 'mixed'].includes(r.filler_source) ? r.filler_source : 'chrome') as QuickFireRound['fillerSource'],
+    createdAt: ms(r.created_at),
+  };
+}
+
+const band1 = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(clamp(v, 0, 9) * 2) / 2 : null);
+function ieltsSpeakingRow(userId: string, x: IeltsSpeakingSession) {
+  const c = x.eval?.criteria;
+  return {
+    id: x.id,
+    user_id: userId,
+    session_date: date(x.date),
+    set_id: (x.setId || 'unknown').slice(0, 40),
+    mode: (['full', 'part1', 'part2', 'part3'].includes(x.mode) ? x.mode : 'full'),
+    target_band: IELTS_TARGETS.includes(x.targetBand) ? x.targetBand : '6.5',
+    turns: j(x.turns.slice(0, 16).map((t) => ({ ...t, answer: (t.answer || '').slice(0, 6000) }))),
+    prep_notes: (x.prepNotes || '').slice(0, 2000),
+    prep_hint: x.prepHint ? j(x.prepHint) : null,
+    eval: j(x.eval || {}),
+    overall: band1(x.eval?.overall),
+    fluency: band1(c?.fluency.band),
+    vocabulary: band1(c?.vocabulary.band),
+    grammar: band1(c?.grammar.band),
+    pronunciation: band1(c?.pronunciation.band),
+    part2_audio_path: x.part2AudioPath && x.part2AudioPath.startsWith(`${userId}/`) ? x.part2AudioPath : null,
+    created_at: ts(x.createdAt),
+  };
+}
+type IeltsRowIn = { id: string; session_date: string; set_id: string; mode: string; target_band: string; turns: Json; prep_notes: string; prep_hint: Json | null; eval: Json; part2_audio_path: string | null; created_at: string };
+function ieltsSpeakingFromRow(r: IeltsRowIn): IeltsSpeakingSession | null {
+  const e = r.eval as unknown as IeltsSpeakingSession['eval'];
+  if (!e || typeof e !== 'object' || !e.criteria) return null;
+  return {
+    id: r.id, date: r.session_date, setId: r.set_id, mode: r.mode as IeltsSpeakingSession['mode'], targetBand: r.target_band as IeltsTargetBand,
+    turns: (Array.isArray(r.turns) ? r.turns : []) as unknown as IeltsSpeakingSession['turns'], prepNotes: r.prep_notes || '',
+    ...(r.prep_hint ? { prepHint: r.prep_hint as unknown as NonNullable<IeltsSpeakingSession['prepHint']> } : {}),
+    eval: { ...e, partNotes: Array.isArray(e.partNotes) ? e.partNotes : [], topBlockers: Array.isArray(e.topBlockers) ? e.topBlockers : [], phrases: Array.isArray(e.phrases) ? e.phrases : [] },
+    ...(r.part2_audio_path ? { part2AudioPath: r.part2_audio_path } : {}),
     createdAt: ms(r.created_at),
   };
 }
@@ -488,6 +526,8 @@ export async function loadState(userId: string): Promise<AppState> {
   ]);
   const wordRows = await fetchAll<WordSessionRowIn>('word_sessions', 'id,session_date,topic,words,progress,completed_at,created_at', 'created_at').catch(() => []);
   const deepRows = await fetchAll<DeepRowIn>('answer_upgrades', 'id,answer_id,data,created_at', 'created_at').catch(() => []);
+  const ieltsRows = await fetchAll<IeltsRowIn>('ielts_speaking_sessions', 'id,session_date,set_id,mode,target_band,turns,prep_notes,prep_hint,eval,part2_audio_path,created_at', 'created_at').catch(() => []);
+  const goalRow = await supabase.from('ielts_goals').select('target_band,track,updated_at').maybeSingle().then((r) => r.data, () => null);
   const quickfireRows = await fetchAll<QuickfireRowIn>('quickfire_rounds', 'id,round_date,level,start_limit,avg_start,fillers_per_min,longest_pause,misses,answers,best_index,worst_index,filler_source,created_at', 'created_at').catch(() => []);
   const sayRows = await fetchAll<SayRowIn>('say_sessions', 'id,session_date,input,input_lang,result,picked,shadowed,grade,created_at', 'created_at').catch(() => []);
   const huntDays = await fetchAll<{ id: string; hunt_date: string; targets: Json; created_at: string }>('word_hunt_days', 'id,hunt_date,targets,created_at', 'created_at').catch(() => []);
@@ -603,6 +643,8 @@ export async function loadState(userId: string): Promise<AppState> {
     plans: planRows.map(planFromRow),
     answerReviews: answerReviewRows.map(answerReviewFromRow),
     quickfire: quickfireRows.map(quickfireFromRow),
+    ieltsSpeaking: ieltsRows.map(ieltsSpeakingFromRow).filter((x): x is IeltsSpeakingSession => !!x),
+    ...(goalRow ? { ieltsGoal: { targetBand: (IELTS_TARGETS.includes(goalRow.target_band as IeltsTargetBand) ? goalRow.target_band : '6.5') as IeltsTargetBand, track: (goalRow.track === 'General Training' ? 'General Training' : 'Academic') as IeltsGoal['track'], updatedAt: ms(goalRow.updated_at) } } : {}),
     deepUpgrades: deepRows.map(deepFromRow).filter((x): x is DeepUpgrade => !!x),
     hunt: {
       days: huntDays.map((d) => ({ id: d.id, date: d.hunt_date, targets: (Array.isArray(d.targets) ? d.targets : []) as unknown as HuntDay['targets'], createdAt: ms(d.created_at) })),
@@ -797,6 +839,17 @@ export async function syncChanges(userId: string, prev: AppState, next: AppState
     }
   }
 
+  if (next.ieltsGoal && prev.ieltsGoal !== next.ieltsGoal) {
+    check(await supabase.from('ielts_goals').upsert({ user_id: userId, target_band: next.ieltsGoal.targetBand, track: next.ieltsGoal.track, updated_at: new Date().toISOString() }), 'Save IELTS goal');
+  }
+  if ((prev.ieltsSpeaking || []) !== (next.ieltsSpeaking || [])) {
+    const old = byId(prev.ieltsSpeaking || []);
+    const changed = (next.ieltsSpeaking || []).filter((x) => old.get(x.id) !== x && isUuid(x.id));
+    for (const c of chunks(changed)) check(await supabase.from('ielts_speaking_sessions').upsert(c.map((x) => ieltsSpeakingRow(userId, x))), 'Save IELTS speaking session');
+    const ids = new Set((next.ieltsSpeaking || []).map((x) => x.id));
+    const gone = (prev.ieltsSpeaking || []).filter((x) => !ids.has(x.id)).map((x) => x.id);
+    for (const c of chunks(gone)) check(await supabase.from('ielts_speaking_sessions').delete().in('id', c), 'Delete IELTS speaking session');
+  }
   // "Say it better" sessions (history can be deleted)
   if ((prev.quickfire || []) !== (next.quickfire || [])) {
     const old = byId(prev.quickfire || []);
@@ -1104,7 +1157,7 @@ export async function importLegacy(userId: string, legacy: AppState, current: Ap
 // ---------------------------------------------------------------------------
 export async function resetAll(userId: string): Promise<void> {
   // Children cascade: answers -> fluency_stats, phrases -> phrase_reviews, chat_sessions -> chat_messages.
-  for (const t of ['recordings', 'shadowing_attempts', 'fluency_stats', 'answers', 'phrases', 'chat_sessions', 'daily_questions', 'daily_activity', 'listening_sessions', 'pronunciation_items', 'word_sessions', 'say_sessions', 'word_hunt_days', 'word_hunt_uses', 'overused_swaps', 'partner_sessions', 'story_bank', 'daily_plans', 'answer_reviews', 'quickfire_rounds', 'answer_upgrades'] as const) {
+  for (const t of ['recordings', 'shadowing_attempts', 'fluency_stats', 'answers', 'phrases', 'chat_sessions', 'daily_questions', 'daily_activity', 'listening_sessions', 'pronunciation_items', 'word_sessions', 'say_sessions', 'word_hunt_days', 'word_hunt_uses', 'overused_swaps', 'partner_sessions', 'story_bank', 'daily_plans', 'answer_reviews', 'quickfire_rounds', 'answer_upgrades', 'ielts_speaking_sessions', 'ielts_goals'] as const) {
     check(await supabase.from(t).delete().eq('user_id', userId), `Delete ${t}`);
   }
   check(await supabase.from('topics').delete().eq('user_id', userId).eq('is_custom', true), 'Delete custom topics');
@@ -1112,7 +1165,7 @@ export async function resetAll(userId: string): Promise<void> {
   check(await supabase.from('profiles').upsert({ user_id: userId, ...DEFAULT_PROFILE }), 'Reset profile');
   check(await supabase.from('user_settings').upsert({ user_id: userId, onboarded: false }), 'Reset settings');
   // Recordings (best effort): every '<user_id>/<kind>/<date>/<file>' object.
-  for (const kind of ['shadowing', 'answer', 'retry', 'builder', 'retell', 'quickfire']) {
+  for (const kind of ['shadowing', 'answer', 'retry', 'builder', 'retell', 'quickfire', 'ielts']) {
     try {
       const folder = `${userId}/${kind}`;
       const { data: days } = await supabase.storage.from('recordings').list(folder, { limit: 1000 });

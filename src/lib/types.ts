@@ -161,6 +161,8 @@ export interface DeepUpgrade {
   ielts: {
     overall: number;
     summary: string;
+    /** EL's one-line #1 blocker to the next band (older upgrades: fall back to summary). */
+    blocker?: string;
     fluency: BandScore;
     vocabulary: BandScore;
     grammar: BandScore;
@@ -295,6 +297,10 @@ export interface AppState {
   quickfire: QuickFireRound[];
   /** Deep (IELTS) upgrades of daily answers, oldest first. */
   deepUpgrades: DeepUpgrade[];
+  /** IELTS goal (ielts_goals): target band + track. Undefined = defaults (6.5, Academic). */
+  ieltsGoal?: IeltsGoal;
+  /** IELTS Speaking mock sessions (ielts_speaking_sessions), oldest first. */
+  ieltsSpeaking: IeltsSpeakingSession[];
   sounds: SoundItem[];
   /** Saved mic recordings (recordings table + private bucket), oldest first. Kept permanently. */
   recordings: RecordingItem[];
@@ -304,7 +310,7 @@ export interface AppState {
   activityLog: Record<string, number>; // date -> count of practice actions
 }
 
-export type RecordingKind = 'answer' | 'retry' | 'builder' | 'retell' | 'shadowing' | 'quickfire';
+export type RecordingKind = 'answer' | 'retry' | 'builder' | 'retell' | 'shadowing' | 'quickfire' | 'ielts';
 
 /** One answer in a quick-fire round (Reply speed meter). Times in seconds. */
 export interface QuickFireAnswer {
@@ -596,7 +602,7 @@ export interface PartnerState {
 }
 
 // ---- Today's plan ----
-export type PlanItemKind = 'question' | 'reviews' | 'redo' | 'extra';
+export type PlanItemKind = 'question' | 'reviews' | 'redo' | 'extra' | 'ielts';
 /** The rotating extra, picked from the weakest area in the last 7 days. */
 export type PlanExtra = 'speed' | 'voice' | 'listen' | 'scene' | 'discord' | 'say';
 export interface PlanItem {
@@ -645,4 +651,45 @@ export interface AnswerReview {
   reviews: number;
   createdAt: number;
   updatedAt: number;
+}
+
+
+// ---------- IELTS track (module 1: Speaking) ----------
+export type IeltsTargetBand = '5.5' | '6.0' | '6.5' | '7.0' | '7.5' | '8.0';
+export type IeltsTrack = 'Academic' | 'General Training';
+export interface IeltsGoal { targetBand: IeltsTargetBand; track: IeltsTrack; updatedAt: number }
+export type IeltsSpeakingMode = 'full' | 'part1' | 'part2' | 'part3';
+export interface IeltsTurn {
+  part: 1 | 2 | 3;
+  question: string;
+  answer: string;
+  /** Speaking time (seconds) from the mic, when recorded. */
+  seconds?: number;
+  /** Part 3: this question was written live from his previous answer (ieltsPart3FollowUpPrompt). */
+  followUp?: boolean;
+}
+export interface IeltsSpeakingEval {
+  overall: number;
+  targetBand: string;
+  criteria: { fluency: BandScore; vocabulary: BandScore; grammar: BandScore; pronunciation: BandScore };
+  pronunciationSource: 'audio' | 'text';
+  partNotes: { part: 1 | 2 | 3; strength: string; fix: string }[];
+  topBlockers: string[];
+  weakestUpgrade: { question: string; original: string; upgraded: string; changes: { from: string; to: string; why: string }[] };
+  phrases: PhraseItem[];
+  encouragement: string;
+}
+export interface IeltsSpeakingSession {
+  id: string;
+  date: string;
+  setId: string;
+  mode: IeltsSpeakingMode;
+  targetBand: IeltsTargetBand;
+  turns: IeltsTurn[];
+  prepNotes: string;
+  prepHint?: { cues: string[]; transitions: string[] };
+  eval: IeltsSpeakingEval;
+  /** Storage path of his Part 2 talk (recordings bucket), when recorded. */
+  part2AudioPath?: string;
+  createdAt: number;
 }

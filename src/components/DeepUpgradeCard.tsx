@@ -52,7 +52,8 @@ export default function DeepUpgradeCard({ up, question, hideModel, onShadow, onR
             ))}
           </div>
         </div>
-        {ie.summary && <p className="text-sm"><span className="font-semibold">Main blocker to the next band:</span> {ie.summary}</p>}
+        {(ie.blocker || ie.summary) && <p className="text-sm" data-testid="band-blocker"><span className="font-semibold">Main blocker to the next band:</span> {ie.blocker || ie.summary}</p>}
+        {ie.blocker && ie.summary && <p className="muted text-xs">{ie.summary}</p>}
         {ie.pronunciation.source === 'text' && <p className="muted text-xs">* Pronunciation is estimated from text only. Answer with the mic and run the pronunciation check for a real score.</p>}
         {staleAnswer && <p className="muted text-xs">This version was made from an earlier draft of your answer.</p>}
       </section>

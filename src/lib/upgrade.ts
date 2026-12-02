@@ -106,7 +106,8 @@ Return all of these fields:
    - "vocabulary": { "band": number, "note": string } (word choice, collocations, repetition)
    - "grammar": { "band": number, "note": string } (sentence variety, accuracy)
    - "pronunciation": { "band": number, "note": string } (delivery/clarity; mention if estimated from text)
-   - "summary": one warm, practical sentence naming where they are now and the #1 shift that moves them up.
+   - "summary": one warm, practical sentence naming where they are now.
+   - "blocker": one punchy, concrete line (max 14 words) naming the #1 thing holding them back from the next 0.5 band.
    - "targetBand": "${options.band || options.style}"
 2. "natural": rewrite THEIR answer to hit the target style, band, and word count (${words.min}–${words.max} words), structured as Point -> Reason -> Example -> Wrap-up. Must sound like a real person speaking aloud (contractions, natural rhythm), never a written essay.
 3. "structure": the exact sentences from "natural" split into { "point", "reason", "example", "wrapUp" }.
@@ -119,7 +120,7 @@ Return all of these fields:
 6. "corrections": 2–3 gentle fixes of real grammar or unnatural wording from their answer: "original", "better", "why".
 7. "encouragement": one warm sentence praising something specific they already did well.
 
-JSON shape: {"ielts": {"overall": number, "targetBand": string, "summary": string, "fluency": {"band": number, "note": string}, "vocabulary": {"band": number, "note": string}, "grammar": {"band": number, "note": string}, "pronunciation": {"band": number, "note": string}}, "natural": string, "structure": {"point": string, "reason": string, "example": string, "wrapUp": string}, "bandJumps": [{"from": string, "to": string, "category": "linking" | "vocabulary" | "grammar" | "flow" | "detail", "why": string}], "phrases": [{"phrase": string, "meaning": string, "example": string}], "corrections": [{"original": string, "better": string, "why": string}], "encouragement": string}`;
+JSON shape: {"ielts": {"overall": number, "targetBand": string, "summary": string, "blocker": string, "fluency": {"band": number, "note": string}, "vocabulary": {"band": number, "note": string}, "grammar": {"band": number, "note": string}, "pronunciation": {"band": number, "note": string}}, "natural": string, "structure": {"point": string, "reason": string, "example": string, "wrapUp": string}, "bandJumps": [{"from": string, "to": string, "category": "linking" | "vocabulary" | "grammar" | "flow" | "detail", "why": string}], "phrases": [{"phrase": string, "meaning": string, "example": string}], "corrections": [{"original": string, "better": string, "why": string}], "encouragement": string}`;
 }
 
 export function suggestedAnswerBandPrompt(params: {

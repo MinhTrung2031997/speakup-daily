@@ -165,6 +165,9 @@ try {
   ok('band bar: overall + 4 sub-scores + main blocker', /Fluency/.test(bar) && /Vocab/.test(bar) && /Grammar/.test(bar) && /Pronunciation/.test(bar) && /Main blocker/.test(bar), `${((Date.now() - t0) / 1000).toFixed(1)}s · ${bar.slice(0, 160)}`);
   ok('deep-upgrade AI call only (1, or 2 with the length follow-up)', (await tasks()).length <= 2 && (await tasks()).every((t) => t === 'deep-upgrade'), JSON.stringify(await tasks()));
   const jumps = await count('[data-testid="band-jumps"] li');
+  const blk = await page.$eval('[data-testid="band-blocker"]', (e) => e.innerText.replace(/\s+/g, ' ')).catch(() => '');
+  const blkText = blk.replace(/^Main blocker[^:]*:\s*/, '');
+  ok('main blocker line uses the short blocker field (<=14 words)', !!blkText && blkText.split(' ').length <= 14, blk);
   ok('what jumped the band: 3-5 diffs with tags', jumps >= 3 && jumps <= 5, `${jumps}: ${await page.$eval('[data-testid="band-jumps"] li', (e) => e.innerText.replace(/\s+/g, ' '))}`);
   ok('reusable phrases (2-3)', (await count('[data-testid="deep-phrases"] li')) >= 2);
   ok('Listen + Shadow + Re-answer under the answer', !!(await page.$('[data-testid="deep-shadow"]')) && !!(await page.$('[data-testid="deep-reanswer"]')));

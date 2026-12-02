@@ -19,10 +19,16 @@ interface Props {
   onAudio?: (clip: AudioClip) => void;
   /** Speech-recognition language (default en-US; vi-VN for Vietnamese input). */
   lang?: string;
+  /** Told when the mic starts / stops (e.g. a talk timer). */
+  onListening?: (on: boolean) => void;
+  /** Change this number to start the mic (e.g. when a timer starts). */
+  startKey?: number;
+  /** Change this number to stop the mic (e.g. when a timer runs out). */
+  stopKey?: number;
 }
 
 /** Text box with a mic button that appends speech-to-text into the box. */
-export default function MicInput({ value, onChange, placeholder, rows = 4, disabled, onSend, sendDisabled, onSpeech, onAudio, lang }: Props) {
+export default function MicInput({ value, onChange, placeholder, rows = 4, disabled, onSend, sendDisabled, onSpeech, onAudio, lang, onListening, startKey, stopKey }: Props) {
   const { addSpeaking } = useStore();
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -46,8 +52,15 @@ export default function MicInput({ value, onChange, placeholder, rows = 4, disab
   useEffect(() => {
     if (sr.listening && !wasListening.current) rec.start();
     if (!sr.listening && wasListening.current) rec.stop().then((c) => c && onAudioRef.current?.(c));
+    if (sr.listening !== wasListening.current) onListeningRef.current?.(sr.listening);
     wasListening.current = sr.listening;
   }, [sr.listening, rec]);
+  const onListeningRef = useRef(onListening);
+  onListeningRef.current = onListening;
+  const srRef = useRef(sr);
+  srRef.current = sr;
+  useEffect(() => { if (startKey && !srRef.current.listening) srRef.current.start(); }, [startKey]);
+  useEffect(() => { if (stopKey && srRef.current.listening) srRef.current.stop(); }, [stopKey]);
 
   return (
     <div>

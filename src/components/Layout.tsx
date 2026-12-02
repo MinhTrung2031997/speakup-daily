@@ -12,6 +12,7 @@ const NAV = [
   { to: '/phrases', label: 'Phrases', icon: 'cards' },
   { to: '/words', label: 'Words', icon: 'book' },
   { to: '/say', label: 'Say it', icon: 'translate' },
+  { to: '/ielts', label: 'IELTS', icon: 'grad' },
   { to: '/history', label: 'History', icon: 'history' },
   { to: '/progress', label: 'Progress', icon: 'chart' },
 ];

@@ -1,4 +1,6 @@
 import { SpeedTrend } from '../components/SpeedTrend';
+import IeltsTrend from '../components/IeltsTrend';
+import { fmtBand, goalOf, skillBands, speakingTrend } from '../lib/ielts';
 import { Link } from 'react-router-dom';
 import { useStore } from '../lib/store';
 import { addDays, lastNDays, todayStr } from '../lib/date';
@@ -69,6 +71,14 @@ export default function Progress() {
       </div>
 
       <ThisWeek state={state} />
+
+      <section className="card space-y-2" data-testid="progress-ielts">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="h-section text-base">🎓 IELTS Speaking band <span className="ml-1 text-blue-600 dark:text-blue-400">{fmtBand(skillBands(state).speaking)}</span></h2>
+          <Link to="/ielts" className="btn-soft !py-1.5 text-sm">IELTS Hub</Link>
+        </div>
+        {speakingTrend(state).length ? <IeltsTrend points={speakingTrend(state)} target={Number(goalOf(state).targetBand)} /> : <p className="muted text-sm">Do an IELTS Speaking mock (or just the Part 2 cue card) to see your band here.</p>}
+      </section>
 
       <section className="card space-y-2" data-testid="progress-speed">
         <div className="flex items-center justify-between gap-2">

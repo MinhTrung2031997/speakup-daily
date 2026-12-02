@@ -1,0 +1,103 @@
+// IELTS Hub (module 1): goal (target band + track, ielts_goals), 4-skill band tracker with the official overall
+// rounding, Speaking live (trend + last mocks); Writing / Reading / Listening are "coming next".
+import { Link } from 'react-router-dom';
+import { useStore } from '../lib/store';
+import { fmtBand, goalOf, IELTS_TARGETS, IELTS_TRACKS, ieltsPlanSlot, MODE_LABEL, overallBand, setById, skillBands, speakingTrend } from '../lib/ielts';
+import { prettyDate, todayStr } from '../lib/date';
+import type { IeltsGoal } from '../lib/types';
+import { chip } from '../components/AnswerOptionsPicker';
+import { PageTitle } from '../components/ui';
+import IeltsTrend from '../components/IeltsTrend';
+import Icon from '../components/Icon';
+
+const NEXT = [
+  { key: 'writing', emoji: '✍️', name: 'Writing', desc: 'Task 1 and Task 2 with a live word count, scored on the 4 official criteria, plus a higher-band rewrite of your own essay.' },
+  { key: 'reading', emoji: '📖', name: 'Reading', desc: 'Timed passages with True / False / Not Given, Matching Headings and Summary Completion, showing the exact proof sentence.' },
+  { key: 'listening', emoji: '🎧', name: 'Listening', desc: 'Section 1–4 recordings in different accents, played once like the exam, with the distractor traps highlighted afterwards.' },
+] as const;
+
+export default function IeltsHub() {
+  const { state, update } = useStore();
+  const goal = goalOf(state);
+  const bands = skillBands(state);
+  const overall = overallBand([bands.speaking, bands.writing, bands.reading, bands.listening]);
+  const scored = [bands.speaking, bands.writing, bands.reading, bands.listening].filter((b) => b != null).length;
+  const trend = speakingTrend(state);
+  const latest = [...state.ieltsSpeaking].sort((a, b) => b.createdAt - a.createdAt);
+  const slot = ieltsPlanSlot(todayStr());
+  const setGoal = (patch: Partial<IeltsGoal>) => update((s) => ({ ...s, ieltsGoal: { ...goalOf(s), ...patch, updatedAt: Date.now() } }));
+  const target = Number(goal.targetBand);
+
+  return (
+    <div className="space-y-4">
+      <PageTitle title="🎓 IELTS" subtitle="Your 4-skill IELTS workspace." />
+
+      <section className="card space-y-3" data-testid="ielts-goal">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="w-24 shrink-0 text-xs font-semibold text-slate-600 dark:text-slate-300">Target band</span>
+          {IELTS_TARGETS.map((b) => <button key={b} className={chip(goal.targetBand === b)} aria-pressed={goal.targetBand === b} onClick={() => setGoal({ targetBand: b })}>{b}</button>)}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="w-24 shrink-0 text-xs font-semibold text-slate-600 dark:text-slate-300">Track</span>
+          {IELTS_TRACKS.map((t) => <button key={t} className={chip(goal.track === t)} aria-pressed={goal.track === t} onClick={() => setGoal({ track: t })}>{t}</button>)}
+        </div>
+      </section>
+
+      <section className="card" data-testid="ielts-tracker">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="text-center">
+            <div className="text-5xl font-bold text-blue-600 dark:text-blue-400" data-testid="ielts-hub-overall">{fmtBand(overall)}</div>
+            <div className="text-[10px] uppercase tracking-wide text-slate-500">Overall band (est.)</div>
+          </div>
+          <div className="min-w-0 flex-1 text-sm text-slate-600 dark:text-slate-300">
+            <p>Target <span className="font-semibold text-emerald-600 dark:text-emerald-400">{goal.targetBand}</span> · {goal.track}</p>
+            <p className="muted text-xs">{scored ? `Average of ${scored} scored skill${scored > 1 ? 's' : ''}, rounded the IELTS way (.25 → .5, .75 → next band).` : 'Do a Speaking mock to get your first band.'}{scored > 0 && scored < 4 ? ' It becomes a real overall once all 4 skills have a score.' : ''}</p>
+          </div>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {(['speaking', 'writing', 'reading', 'listening'] as const).map((k) => (
+            <div key={k} className="rounded-xl bg-slate-50 p-2.5 text-center dark:bg-slate-800/60" data-testid={`skill-${k}`}>
+              <div className={`text-2xl font-bold ${bands[k] != null && bands[k]! >= target ? 'text-emerald-600 dark:text-emerald-400' : bands[k] == null ? 'text-slate-300 dark:text-slate-600' : ''}`}>{fmtBand(bands[k])}</div>
+              <div className="text-xs font-medium capitalize text-slate-500">{k}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="card space-y-3" data-testid="ielts-speaking-card">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="h-section">🗣️ Speaking</h2>
+            <p className="muted text-sm">Full mock or one part at a time, scored on Fluency & Coherence, Lexical Resource, Grammar and Pronunciation.</p>
+          </div>
+          <span className="text-3xl font-bold text-blue-600 dark:text-blue-400">{fmtBand(bands.speaking)}</span>
+        </div>
+        {slot && <p className="rounded-xl bg-blue-50 p-2 text-sm text-blue-800 dark:bg-blue-950/40 dark:text-blue-200">📅 In today's plan: {slot.title}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Link to="/ielts/speaking?mode=full" className="btn-primary !py-1.5 text-sm" data-testid="hub-full-mock"><Icon name="mic" className="h-4 w-4" /> Full mock</Link>
+          <Link to="/ielts/speaking?mode=part2" className="btn-soft !py-1.5 text-sm">Part 2 cue card</Link>
+          <Link to="/ielts/speaking?mode=part1" className="btn-soft !py-1.5 text-sm">Part 1</Link>
+          <Link to="/ielts/speaking?mode=part3" className="btn-soft !py-1.5 text-sm">Part 3</Link>
+        </div>
+        {trend.length > 0 && <IeltsTrend points={trend} target={target} />}
+        {latest.length > 0 && (
+          <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+            {latest.slice(0, 4).map((h) => (
+              <li key={h.id}><Link to={`/ielts/speaking?session=${h.id}`} className="flex items-center gap-3 py-2"><span className="w-9 font-bold text-blue-600 dark:text-blue-400">{fmtBand(h.eval.overall)}</span><span className="flex-1">{setById(h.setId)?.topic || h.setId} <span className="muted text-xs">· {MODE_LABEL[h.mode]} · {prettyDate(h.date)}</span></span></Link></li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {NEXT.map((n) => (
+        <section key={n.key} className="card flex gap-3 opacity-90" data-testid={`coming-${n.key}`}>
+          <span className="text-2xl">{n.emoji}</span>
+          <div className="flex-1">
+            <div className="flex items-center gap-2"><h2 className="font-semibold">{n.name}</h2><span className="chip bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">Coming next</span></div>
+            <p className="muted text-sm">{n.desc}{n.key !== 'listening' && goal.track === 'General Training' ? ' Matched to General Training.' : ''}</p>
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}

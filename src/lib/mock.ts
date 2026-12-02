@@ -169,6 +169,27 @@ export function mockResponse(task: string, turns: GeminiTurn[]): unknown {
       return LISTEN_DRILL;
     case 'pronunciation':
       return mockPronunciation(last);
+    case 'ielts-prep':
+      return { cues: ['A night market near my home', 'Go every Friday with friends', 'Street food and live music', 'Feels relaxed after a long week'], transitions: ['The place I want to talk about is…', 'What I usually do there is…', 'The main reason I love it is…'] };
+    case 'ielts-followup': {
+      const said = (last.match(/Candidate answered: """([\s\S]*?)"""/)?.[1] || '').trim().split(/[.!?]/)[0].slice(0, 60);
+      return { followUp: said ? `You said "${said}". Why do you think that is, and would older people agree?` : 'Why do you think that is, and would older people agree?' };
+    }
+    case 'ielts-eval': {
+      const band = last.match(/aiming for Band ([0-9.]+)/)?.[1] || '6.5';
+      const parts = [...new Set([...last.matchAll(/\] Part (\d)/g)].map((m) => Number(m[1])))];
+      const firstQ = last.match(/Examiner: ([^\n]+)/)?.[1] || 'Question';
+      const firstA = (last.match(/Candidate: """([\s\S]*?)"""/)?.[1] || '').trim();
+      return {
+        overall: 6, targetBand: band,
+        criteria: { fluency: { band: 6, note: 'You keep going, but some long pauses and repeated "and".' }, vocabulary: { band: 5.5, note: 'Clear everyday words; few less common phrases.' }, grammar: { band: 6, note: 'Mostly accurate simple sentences; few complex ones.' }, pronunciation: { band: 6.5, note: 'Generally clear (estimated from text).' } },
+        partNotes: parts.map((p) => ({ part: p, strength: p === 2 ? 'You covered all the bullet points.' : 'Direct answers with a reason.', fix: p === 2 ? 'Add one short story to fill the full 2 minutes.' : 'Extend with an example before stopping.' })),
+        topBlockers: ['Answers stop after one reason', 'Few less common phrases', 'Repeating "and" to link ideas'],
+        weakestUpgrade: { question: firstQ, original: firstA || '(short answer)', upgraded: `Honestly, ${firstA ? firstA.charAt(0).toLowerCase() + firstA.slice(1) : 'I would say it depends'}, and on top of that, it really makes my week. [demo · Band ${band}]`, changes: [{ from: '(missing)', to: 'on top of that', why: 'Links a second reason smoothly.' }, { from: 'I like', to: 'it really makes my week', why: 'A natural, less common phrase.' }] },
+        phrases: [{ phrase: 'on top of that', meaning: 'also, in addition', example: "It's cheap, and on top of that it's close." }, { phrase: 'makes my week', meaning: 'makes me very happy', example: 'Your message made my week.' }],
+        encouragement: 'Solid effort, you kept talking and answered every question.',
+      };
+    }
     case 'deep-upgrade': {
       const his = (last.match(/The learner's answer[^"]*"""([\s\S]*?)"""/)?.[1] || '').trim();
       const band = last.match(/Target IELTS band: ([0-9.]+)/)?.[1] || '6.5';
@@ -177,7 +198,7 @@ export function mockResponse(task: string, turns: GeminiTurn[]): unknown {
       const first = his.split(/[.!?]/)[0] || 'I like it';
       const natural = `Honestly, ${first.charAt(0).toLowerCase()}${first.slice(1)}. The main reason is that it gives me time to recharge, and on top of that it's a nice change from my busy week. For example, last weekend I just took it slow and caught up with friends. So yeah, that's why it really grew on me. [demo · IELTS ${band} · ${style} · ${secs}]`;
       return {
-        ielts: { overall: 5.5, targetBand: band, summary: 'You get your idea across; linking your reasons is the #1 shift to the next band.', fluency: { band: 5.5, note: 'Clear idea, but short and a bit choppy.' }, vocabulary: { band: 5.5, note: 'Everyday words; some repetition.' }, grammar: { band: 6, note: 'Mostly accurate simple sentences.' }, pronunciation: { band: 6, note: 'Estimated from text only.' } },
+        ielts: { overall: 5.5, targetBand: band, summary: 'You get your idea across clearly with simple sentences.', blocker: 'Link your reasons with connectors instead of short separate sentences.', fluency: { band: 5.5, note: 'Clear idea, but short and a bit choppy.' }, vocabulary: { band: 5.5, note: 'Everyday words; some repetition.' }, grammar: { band: 6, note: 'Mostly accurate simple sentences.' }, pronunciation: { band: 6, note: 'Estimated from text only.' } },
         natural,
         structure: { point: natural.split('. ')[0], reason: 'The main reason is that it gives me time to recharge', example: 'For example, last weekend I just took it slow', wrapUp: "So yeah, that's why it really grew on me." },
         bandJumps: [
