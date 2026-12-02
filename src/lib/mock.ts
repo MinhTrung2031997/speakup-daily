@@ -169,6 +169,16 @@ export function mockResponse(task: string, turns: GeminiTurn[]): unknown {
       return LISTEN_DRILL;
     case 'pronunciation':
       return mockPronunciation(last);
+    case 'ielts-listening-explain': {
+      const right = last.match(/Correct answer: "([^"]*)"/)?.[1] || '';
+      const his = last.match(/Learner's answer: "([^"]*)"/)?.[1] || '(blank)';
+      const trap = /Distractor line:/.test(last);
+      return {
+        explanation: `The speaker's final answer is "${right}"${trap ? ', after first mentioning something else that is then corrected' : ''}. You wrote "${his}". [demo]`,
+        signalWord: trap ? 'actually' : 'so',
+        tip: trap ? 'Keep listening after the first number or name: words like "actually" or "though" often change the answer.' : 'Read the question before the audio and listen for its synonyms.',
+      };
+    }
     case 'ielts-reading-explain': {
       const right = last.match(/Correct answer: "([^"]*)"/)?.[1] || '';
       const his = last.match(/Learner's answer: "([^"]*)"/)?.[1] || '(blank)';

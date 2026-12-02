@@ -8,9 +8,11 @@ import { promptBand, roundIelts } from './ielts';
 import { ieltsWritingEvalPrompt, ieltsWritingOutlinePrompt } from './ieltsWriting';
 import { countWords, findPrompt, promptText, WRITING_META } from './ieltsWritingKit';
 import { ieltsReadingExplainPrompt } from './ieltsReading';
+import { ieltsListeningTrapPrompt } from './ieltsListening';
+import { listeningSetById } from './ieltsListeningKit';
 import { passageById } from './ieltsReadingKit';
 import type { UsageLevel } from './learnPrompts';
-import type { AnswerOptions, DeepUpgrade, IeltsBand, IeltsSpeakingEval, IeltsTargetBand, IeltsReadingWhy, IeltsWritingEval, IeltsWritingFixCategory, IeltsWritingOutline, IeltsWritingTask, BuilderLength, BuilderLevel, BuilderPart, ChatFeedback, ChatMessage, Correction, ListenDrill, ListenLine, PhraseItem, Profile, PronunciationResult, PronWord, QuestionType, RetellResult, RetryResult, Upgrade } from './types';
+import type { AnswerOptions, DeepUpgrade, IeltsBand, IeltsSpeakingEval, IeltsTargetBand, IeltsListeningWhy, IeltsReadingWhy, IeltsWritingEval, IeltsWritingFixCategory, IeltsWritingOutline, IeltsWritingTask, BuilderLength, BuilderLevel, BuilderPart, ChatFeedback, ChatMessage, Correction, ListenDrill, ListenLine, PhraseItem, Profile, PronunciationResult, PronWord, QuestionType, RetellResult, RetryResult, Upgrade } from './types';
 
 const TONE = `You are "Coach Mia", a warm, encouraging English speaking coach for a Vietnamese learner (around B1–B2).
 The learner knows a lot of vocabulary but struggles to USE it naturally and logically when speaking.
@@ -1075,4 +1077,19 @@ export async function ieltsReadingExplain(cfg: GeminiConfig, p: { passageId: str
   const explanation = str(r.explanation);
   if (!explanation) throw new Error('The AI did not return an explanation. Please try again.');
   return { explanation, trapType: str(r.trapType), tip: str(r.tip) };
+}
+
+// ---------- IELTS Listening (EL's ieltsListening.ts "Explain trap" prompt) ----------
+/** Why the answer was what the speaker meant, the signal word, and a tip for this trap. */
+export async function ieltsListeningExplain(cfg: GeminiConfig, p: { setId: string; questionId: string; userAnswer: string }): Promise<IeltsListeningWhy> {
+  const set = listeningSetById(p.setId);
+  const q = set?.questions.find((x) => x.id === p.questionId);
+  if (!set || !q) throw new Error('Unknown IELTS Listening question.');
+  const line = (id?: string) => { const l = set.transcript.find((x) => x.id === id); return l ? `${l.speaker}: ${l.text}` : ''; };
+  const question = q.type === 'gap' ? `${q.prompt} (${q.wordLimit || 'word limit'})` : `${q.prompt} Options: ${(q.options || []).join(' | ')}`;
+  const prompt = ieltsListeningTrapPrompt({ title: set.title, answerLine: line(q.answerLineId), ...(q.distractorLineId ? { distractorLine: line(q.distractorLineId) } : {}), question, userAnswer: p.userAnswer.trim().slice(0, 200), correctAnswer: q.answer });
+  const r = await generateJSON<Record<string, unknown>>(cfg, 'ielts-listening-explain', TONE, [{ role: 'user', text: prompt }], 0.4);
+  const explanation = str(r.explanation);
+  if (!explanation) throw new Error('The AI did not return an explanation. Please try again.');
+  return { explanation, signalWord: str(r.signalWord), tip: str(r.tip) };
 }

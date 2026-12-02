@@ -305,6 +305,7 @@ export interface AppState {
   ieltsWriting: IeltsWritingSession[];
   /** IELTS Reading sessions (ielts_reading_sessions), oldest first. */
   ieltsReading: IeltsReadingSession[];
+  ieltsListening: IeltsListeningSession[];
   sounds: SoundItem[];
   /** Saved mic recordings (recordings table + private bucket), oldest first. Kept permanently. */
   recordings: RecordingItem[];
@@ -606,7 +607,7 @@ export interface PartnerState {
 }
 
 // ---- Today's plan ----
-export type PlanItemKind = 'question' | 'reviews' | 'redo' | 'extra' | 'ielts' | 'ielts-writing' | 'ielts-reading';
+export type PlanItemKind = 'question' | 'reviews' | 'redo' | 'extra' | 'ielts' | 'ielts-writing' | 'ielts-reading' | 'ielts-listening';
 /** The rotating extra, picked from the weakest area in the last 7 days. */
 export type PlanExtra = 'speed' | 'voice' | 'listen' | 'scene' | 'discord' | 'say';
 export interface PlanItem {
@@ -621,6 +622,8 @@ export interface PlanItem {
   target?: number;
   /** redo: the answer under review (answer_reviews.answer_id). */
   answerId?: string;
+  /** IELTS: why this slot is here (e.g. "Boost weakest skill: Listening 5.5"). */
+  badge?: string;
   done: boolean;
   doneAt?: number;
 }
@@ -757,5 +760,28 @@ export interface IeltsReadingSession {
   answers: IeltsReadingAnswer[];
   /** "Ask why" AI explanations, by question id. */
   explains?: Record<string, IeltsReadingWhy>;
+  createdAt: number;
+}
+
+// ---- IELTS Listening (module 4) ----
+export type IeltsListeningSection = 1 | 2 | 3 | 4;
+export type IeltsListeningMode = 'exam' | 'practice';
+export type IeltsListeningQType = 'gap' | 'mcq' | 'matching';
+export interface IeltsListeningAnswer { qid: string; type: IeltsListeningQType; answer: string; correct: boolean }
+export interface IeltsListeningWhy { explanation: string; signalWord: string; tip: string }
+export interface IeltsListeningSession {
+  id: string;
+  date: string;
+  section: IeltsListeningSection;
+  setId: string;
+  setTitle: string;
+  mode: IeltsListeningMode;
+  durationSec: number;
+  correct: number;
+  total: number;
+  band: number;
+  answers: IeltsListeningAnswer[];
+  /** "Explain trap" results per question id. */
+  explains?: Record<string, IeltsListeningWhy>;
   createdAt: number;
 }

@@ -5,7 +5,7 @@ import { useStore } from '../lib/store';
 import { useTodayPlan } from '../lib/usePlan';
 import { planMessage } from '../lib/plan';
 
-const ICON: Record<string, string> = { question: '🎙️', reviews: '📚', redo: '🔁', extra: '⚡', ielts: '🎓', 'ielts-writing': '✍️', 'ielts-reading': '📖' };
+const ICON: Record<string, string> = { question: '🎙️', reviews: '📚', redo: '🔁', extra: '⚡', ielts: '🎓', 'ielts-writing': '✍️', 'ielts-reading': '📖', 'ielts-listening': '🎧' };
 const CONFETTI = ['🎉', '✨', '🔥', '⭐', '🎊', '💪', '🗣️'];
 
 export default function DailyPlanCard() {
@@ -87,6 +87,7 @@ export default function DailyPlanCard() {
             </span>
             <div className="min-w-0 flex-1">
               <p className={`text-sm font-semibold ${i.done ? 'text-slate-500 line-through decoration-emerald-500/60' : ''}`}>{i.title} <span className="font-normal text-slate-400">· {i.mins} min</span></p>
+              {i.badge && <span className="chip mt-0.5 bg-amber-100 text-[11px] font-semibold text-amber-900 dark:bg-amber-400/15 dark:text-amber-100" data-testid="plan-badge">🎯 {i.badge}</span>}
               <p className="truncate text-xs text-slate-500" title={i.detail}>{i.detail}</p>
             </div>
             {!i.done && (

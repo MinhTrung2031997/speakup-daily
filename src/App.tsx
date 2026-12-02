@@ -12,6 +12,7 @@ import IeltsHub from './pages/IeltsHub';
 import IeltsSpeaking from './pages/IeltsSpeaking';
 import IeltsWriting from './pages/IeltsWriting';
 import IeltsReading from './pages/IeltsReading';
+import IeltsListening from './pages/IeltsListening';
 import Replay from './pages/Replay';
 import History from './pages/History';
 import Progress from './pages/Progress';
@@ -37,6 +38,7 @@ export default function App() {
           <Route path="ielts/speaking" element={<IeltsSpeaking />} />
           <Route path="ielts/writing" element={<IeltsWriting />} />
           <Route path="ielts/reading" element={<IeltsReading />} />
+          <Route path="ielts/listening" element={<IeltsListening />} />
           <Route path="replay" element={<Replay />} />
           <Route path="history" element={<History />} />
           <Route path="progress" element={<Progress />} />

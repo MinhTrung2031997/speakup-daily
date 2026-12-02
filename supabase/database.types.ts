@@ -830,6 +830,12 @@ export type Database = {
         Update: { user_id?: string; target_band?: string; track?: string; updated_at?: string }
         Relationships: []
       }
+      ielts_listening_sessions: {
+        Row: { id: string; user_id: string; session_date: string; section: number; set_id: string; set_title: string; mode: string; duration_sec: number; correct_count: number; total_count: number; estimated_band: number | null; answers: Json; explains: Json; created_at: string }
+        Insert: { id?: string; user_id?: string; session_date: string; section: number; set_id: string; set_title?: string; mode: string; duration_sec?: number; correct_count: number; total_count: number; estimated_band?: number | null; answers?: Json; explains?: Json; created_at?: string }
+        Update: { id?: string; user_id?: string; session_date?: string; section?: number; set_id?: string; set_title?: string; mode?: string; duration_sec?: number; correct_count?: number; total_count?: number; estimated_band?: number | null; answers?: Json; explains?: Json; created_at?: string }
+        Relationships: []
+      }
       ielts_reading_sessions: {
         Row: { id: string; user_id: string; session_date: string; track: string; passage_id: string; passage_title: string; timed: boolean; duration_sec: number; correct_count: number; total_count: number; estimated_band: number | null; answers: Json; explains: Json; created_at: string }
         Insert: { id?: string; user_id?: string; session_date: string; track: string; passage_id: string; passage_title?: string; timed?: boolean; duration_sec?: number; correct_count: number; total_count: number; estimated_band?: number | null; answers?: Json; explains?: Json; created_at?: string }

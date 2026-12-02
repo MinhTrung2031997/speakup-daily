@@ -1,5 +1,6 @@
 // IELTS Hub: goal (target band + track, ielts_goals), 4-skill band tracker with the official overall rounding
-// (average of the scored skills), Speaking + Writing + Reading live (trend + recent sessions); Listening is "coming next".
+// (average of the scored skills), all 4 skills live (trend + recent sessions), today's IELTS plan slot and ES's adaptive
+// weakest-skill rule (ieltsPlan.ts).
 import { Link } from 'react-router-dom';
 import { useStore } from '../lib/store';
 import { fmtBand, goalOf, IELTS_TARGETS, IELTS_TRACKS, ieltsPlanSlot, MODE_LABEL, overallBand, setById, skillBands, speakingTrend } from '../lib/ielts';
@@ -11,10 +12,9 @@ import IeltsTrend from '../components/IeltsTrend';
 import { task1For, WRITING_META, writingPlanSlot, writingTrend } from '../lib/ieltsWritingKit';
 import Icon from '../components/Icon';
 import { readingPlanSlot, readingTrackFor, readingTrend, TRACK_LABEL } from '../lib/ieltsReadingKit';
+import { listeningPlanSlot, listeningTrend, MODE_LABEL as L_MODE } from '../lib/ieltsListeningKit';
+import { ieltsPlanItems, laggingSkill, SKILL_NAME, weakestSkill } from '../lib/ieltsPlan';
 
-const NEXT = [
-  { key: 'listening', emoji: '🎧', name: 'Listening', desc: 'Section 1–4 recordings in different accents, played once like the exam, with the distractor traps highlighted afterwards.' },
-] as const;
 
 export default function IeltsHub() {
   const { state, update } = useStore();
@@ -33,6 +33,12 @@ export default function IeltsHub() {
   const rTrend = readingTrend(state);
   const rLatest = [...(state.ieltsReading || [])].sort((a, b) => b.createdAt - a.createdAt);
   const rTrack = readingTrackFor(goal.track);
+  const lslot = listeningPlanSlot(todayStr());
+  const lTrend = listeningTrend(state);
+  const lLatest = [...(state.ieltsListening || [])].sort((a, b) => b.createdAt - a.createdAt);
+  const lag = laggingSkill(state);
+  const weakest = weakestSkill(state);
+  const todayIelts = ieltsPlanItems(state, todayStr())[0];
   const setGoal = (patch: Partial<IeltsGoal>) => update((s) => ({ ...s, ieltsGoal: { ...goalOf(s), ...patch, updatedAt: Date.now() } }));
   const target = Number(goal.targetBand);
 
@@ -59,7 +65,7 @@ export default function IeltsHub() {
           </div>
           <div className="min-w-0 flex-1 text-sm text-slate-600 dark:text-slate-300">
             <p>Target <span className="font-semibold text-emerald-600 dark:text-emerald-400">{goal.targetBand}</span> · {goal.track}</p>
-            <p className="muted text-xs">{scored ? `Average of ${scored} scored skill${scored > 1 ? 's' : ''}, rounded the IELTS way (.25 → .5, .75 → next band).` : 'Do a Speaking mock, a Writing task or a Reading passage to get your first band.'}{scored > 0 && scored < 4 ? ' It becomes a real overall once all 4 skills have a score.' : ''}</p>
+            <p className="muted text-xs">{scored ? `Average of ${scored} scored skill${scored > 1 ? 's' : ''}, rounded the IELTS way (.25 → .5, .75 → next band).` : 'Do any Speaking, Writing, Reading or Listening practice to get your first band.'}{scored > 0 && scored < 4 ? ' It becomes a real overall once all 4 skills have a score.' : scored === 4 ? ' All 4 skills scored.' : ''}</p>
           </div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -69,6 +75,11 @@ export default function IeltsHub() {
               <div className="text-xs font-medium capitalize text-slate-500">{k}</div>
             </div>
           ))}
+        </div>
+        <div className="mt-3 space-y-1.5 text-sm">
+          {lag && <p className="rounded-xl bg-amber-50 p-2 text-amber-900 dark:bg-amber-400/10 dark:text-amber-100" data-testid="ielts-lag">📌 Boost weakest skill: <b>{SKILL_NAME[lag.skill]} {fmtBand(lag.band)}</b> is {lag.gap.toFixed(1)}+ below your other skills, so Thursday's plan practises it until it catches up.</p>}
+          {!lag && weakest && scored >= 2 && <p className="muted text-xs" data-testid="ielts-weakest">Weakest right now: {SKILL_NAME[weakest.skill]} {fmtBand(weakest.band)} (Sunday's plan practises it).</p>}
+          {todayIelts && <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="ielts-today-slot">📅 Today's IELTS slot: <Link to={todayIelts.link} className="font-semibold text-blue-600 hover:underline dark:text-blue-400">{todayIelts.title}</Link>{todayIelts.badge ? ` · ${todayIelts.badge}` : ''}</p>}
         </div>
       </section>
 
@@ -148,15 +159,30 @@ export default function IeltsHub() {
         )}
       </section>
 
-      {NEXT.map((n) => (
-        <section key={n.key} className="card flex gap-3 opacity-90" data-testid={`coming-${n.key}`}>
-          <span className="text-2xl">{n.emoji}</span>
-          <div className="flex-1">
-            <div className="flex items-center gap-2"><h2 className="font-semibold">{n.name}</h2><span className="chip bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">Coming next</span></div>
-            <p className="muted text-sm">{n.desc}</p>
+      <section className="card space-y-3" data-testid="ielts-listening-card">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="h-section">🎧 Listening</h2>
+            <p className="muted text-sm">Sections 1–4 in US, UK and Australian voices. Exam Mode plays once; Practice Mode lets you pause, replay and slow down. The review highlights every answer and the trap the speaker corrects.</p>
           </div>
-        </section>
-      ))}
+          <div className="text-right">
+            <span className="text-3xl font-bold text-blue-600 dark:text-blue-400" data-testid="hub-listening-band">{fmtBand(bands.listening)}</span>
+            <p className="muted text-[11px]" data-testid="hub-listening-count">{lLatest.length} session{lLatest.length === 1 ? '' : 's'}</p>
+          </div>
+        </div>
+        {lslot && <p className="rounded-xl bg-blue-50 p-2 text-sm text-blue-800 dark:bg-blue-950/40 dark:text-blue-200">📅 In today's plan: {lslot.title}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Link to="/ielts/listening" className="btn-primary !py-1.5 text-sm" data-testid="hub-listening-start">🎧 Start a section</Link>
+        </div>
+        {lTrend.length > 0 && <IeltsTrend points={lTrend} target={target} />}
+        {lLatest.length > 0 && (
+          <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+            {lLatest.slice(0, 4).map((h) => (
+              <li key={h.id}><Link to={`/ielts/listening?session=${h.id}`} className="flex items-center gap-3 py-2"><span className="w-9 font-bold text-blue-600 dark:text-blue-400">{fmtBand(h.band)}</span><span className="flex-1">{h.setTitle} <span className="muted text-xs">· {h.correct}/{h.total} · {L_MODE[h.mode]} · {prettyDate(h.date)}</span></span></Link></li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

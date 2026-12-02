@@ -127,7 +127,7 @@ try {
   // ---- Hub ----
   await page.evaluate(() => [...document.querySelectorAll('nav a')].find((a) => a.getAttribute('href') === '/ielts').click());
   await page.waitForSelector('[data-testid="ielts-writing-card"]', { timeout: 15000 });
-  ok('hub: Writing + Reading cards live, only Listening coming next', (await count('[data-testid^="coming-"]')) === 1 && !!(await page.$('[data-testid="coming-listening"]')) && !(await page.$('[data-testid="coming-writing"]')));
+  ok('hub: Writing card live, no "Coming next" left', (await count('[data-testid^="coming-"]')) === 0 && !!(await page.$('[data-testid="ielts-listening-card"]')));
   await clickChip('ielts-goal', '6.5');
   await clickChip('ielts-goal', 'General Training');
   await sleep(1500);
@@ -296,9 +296,8 @@ try {
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle0' });
   await sleep(2500);
   const planItem = await page.$eval('[data-testid="plan-item"][data-kind="ielts-writing"]', (e) => e.getAttribute('data-done')).catch(() => null);
-  const dow = new Date().getDay();
-  if (dow === 5) ok("Friday plan: IELTS Writing item ticked", planItem === '1', String(planItem));
-  else ok(`no Writing plan item today (day ${dow})`, planItem === null, String(planItem));
+  // The rotation (incl. Sunday's weakest skill and the adaptive Thursday swap) can put this item on any day; plans are fixed per day.
+  ok(`plan: the IELTS Writing item, when today's plan has one, is ticked (${planItem})`, planItem === null || planItem === '1', String(planItem));
   await page.goto(`${BASE}/ielts/writing`, { waitUntil: 'networkidle0' });
   await page.waitForSelector('[data-testid="writing-history"]', { timeout: 20000 });
   ok('history lists the 3 new sessions', (await count('[data-testid="writing-history"] li')) >= 3);

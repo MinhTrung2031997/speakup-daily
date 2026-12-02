@@ -2,6 +2,7 @@
 import { IELTS_SPEAKING_SETS, type IeltsSpeakingSet } from './ieltsSpeaking';
 import { writingTrend } from './ieltsWritingKit';
 import { readingTrend } from './ieltsReadingKit';
+import { listeningTrend } from './ieltsListeningKit';
 import type { AppState, IeltsGoal, IeltsSpeakingMode, IeltsSpeakingSession, IeltsTargetBand, IeltsTrack } from './types';
 
 export const IELTS_TARGETS: IeltsTargetBand[] = ['5.5', '6.0', '6.5', '7.0', '7.5', '8.0'];
@@ -31,12 +32,13 @@ export function overallBand(bands: (number | null | undefined)[]): number | null
 export type IeltsSkill = 'speaking' | 'writing' | 'reading' | 'listening';
 export const SKILLS: IeltsSkill[] = ['speaking', 'writing', 'reading', 'listening'];
 
-/** Latest estimated band per skill (Speaking, Writing, Reading; Listening comes next). */
+/** Latest estimated band per skill (all 4 skills). */
 export function skillBands(s: AppState): Record<IeltsSkill, number | null> {
   const sp = [...(s.ieltsSpeaking || [])].filter((x) => x.eval?.overall > 0).sort((a, b) => a.createdAt - b.createdAt).pop();
   const wr = writingTrend(s).pop();
   const rd = readingTrend(s).pop();
-  return { speaking: sp ? sp.eval.overall : null, writing: wr ? wr.band : null, reading: rd ? rd.band : null, listening: null };
+  const ls = listeningTrend(s).pop();
+  return { speaking: sp ? sp.eval.overall : null, writing: wr ? wr.band : null, reading: rd ? rd.band : null, listening: ls ? ls.band : null };
 }
 
 /** Speaking band history, oldest first. */
