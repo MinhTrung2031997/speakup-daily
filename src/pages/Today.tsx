@@ -5,11 +5,15 @@ import { SpokenQuestion } from '../components/AskAloud';
 import { Link } from 'react-router-dom';
 import { useStore } from '../lib/store';
 import { todaysQuestion, useAIConfig } from '../lib/hooks';
-import { generateQuestion, inferQuestionType, scoreRetry, upgradeAnswer } from '../lib/ai';
+import { deepUpgrade, generateQuestion, inferQuestionType, scoreRetry } from '../lib/ai';
+import AnswerOptionsPicker, { chip } from '../components/AnswerOptionsPicker';
+import DeepUpgradeCard from '../components/DeepUpgradeCard';
+import { loadAnswerOptions, optionsLabel } from '../lib/answerPrefs';
+import { askConfirm } from '../components/ConfirmDialog';
 import { errorText } from '../lib/gemini';
 import { prettyDate, todayStr, uid } from '../lib/date';
 import { isDue } from '../lib/srs';
-import type { DailyQuestion, Entry, PronunciationResult } from '../lib/types';
+import type { AnswerOptions, DailyQuestion, DeepUpgrade, Entry, PronunciationResult, Upgrade } from '../lib/types';
 import type { AudioClip } from '../lib/audio';
 import type { SpeechSample } from '../lib/speech';
 import { analyzeFluency, withAudioFluency } from '../lib/fluency';
@@ -36,8 +40,11 @@ function greeting() {
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }
 
+/** The classic Upgrade shape from a deep upgrade (keeps shadowing, "Say it again" and chat working). */
+const asUpgrade = (d: Pick<DeepUpgrade, "answer" | "structure" | "phrases" | "corrections" | "encouragement">): Upgrade => ({ natural: d.answer, structure: d.structure, phrases: d.phrases, corrections: d.corrections, encouragement: d.encouragement });
+
 export default function Today() {
-  const { state, update, addPhrases, logActivity, saveRecordings } = useStore();
+  const { state, update, logActivity, saveRecordings } = useStore();
   const ai = useAIConfig();
   const hunt = useHunt();
   const q = todaysQuestion(state);
@@ -58,7 +65,8 @@ export default function Today() {
   const [answerClips, setAnswerClips] = useState<AudioClip[]>([]);
   const [attemptClips, setAttemptClips] = useState<AudioClip[]>([]);
   const [answerPron, setAnswerPron] = useState<PronunciationResult>();
-  const [showSuggested, setShowSuggested] = useState(false);
+  const [opts, setOpts] = useState<AnswerOptions>(() => loadAnswerOptions());
+  const [deepId, setDeepId] = useState('');
   const [recNote, setRecNote] = useState('');
   const [attemptPron, setAttemptPron] = useState<PronunciationResult>();
   const autoTried = useRef(false);
@@ -85,13 +93,33 @@ export default function Today() {
     setAttemptClips([]);
     setAnswerPron(undefined);
     setAttemptPron(undefined);
-    setShowSuggested(false);
+    setDeepId('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q?.id]);
 
   // Clearing the box starts a fresh answer, so drop its speech stats too.
   useEffect(() => { if (!answer.trim()) { setAnswerSamples([]); setAnswerClips([]); setAnswerPron(undefined); } }, [answer]);
   useEffect(() => { if (!attempt.trim()) { setAttemptSamples([]); setAttemptClips([]); setAttemptPron(undefined); } }, [attempt]);
+
+  const deeps = useMemo(() => (entry ? state.deepUpgrades.filter((d) => d.answerId === entry.id).sort((a, b) => a.createdAt - b.createdAt) : []), [state.deepUpgrades, entry]);
+  const deep = deeps.find((d) => d.id === deepId) || deeps[deeps.length - 1];
+  const showDeep = (d: DeepUpgrade) => {
+    setDeepId(d.id);
+    setPractice(false);
+    if (entry) update((s) => ({ ...s, entries: s.entries.map((x) => (x.id === entry.id ? { ...x, upgrade: asUpgrade(d) } : x)) }));
+  };
+  const removeDeep = async (d: DeepUpgrade) => {
+    if (!(await askConfirm({ title: 'Delete this upgrade permanently?', body: `${optionsLabel(d)}. This can't be undone.`, confirmLabel: 'Delete', danger: true }))) return;
+    const rest = deeps.filter((x) => x.id !== d.id);
+    const nextShown = deep?.id === d.id ? rest[rest.length - 1] : undefined;
+    update((s) => ({
+      ...s,
+      deepUpgrades: s.deepUpgrades.filter((x) => x.id !== d.id),
+      entries: nextShown && entry ? s.entries.map((x) => (x.id === entry.id ? { ...x, upgrade: asUpgrade(nextShown) } : x)) : s.entries,
+    }));
+    if (nextShown) setDeepId(nextShown.id);
+  };
+  const scrollTo = (id: string) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
 
   const reused = useMemo(() => reusedPhrases(q?.suggestions, answer), [q?.suggestions, answer]);
   const sameAnswer = !!entry && entry.answer === answer.trim();
@@ -157,24 +185,31 @@ export default function Today() {
     setUpError('');
     setSavedMsg('');
     try {
-      const up = await upgradeAnswer(ai, state.profile, q.question, answer.trim());
+      const pronunciation0 = shownAnswerPron;
+      const d = await deepUpgrade(ai, state.profile, q.topicName, q.question, answer.trim(), {
+        ...opts,
+        earlier: deeps.map((x) => x.answer).slice(-4),
+        ...(pronunciation0 ? { pronunciationScore: pronunciation0.score } : {}),
+      });
+      const up = asUpgrade(d);
       const fluency = answerFluency || undefined;
       const pronunciation = shownAnswerPron;
       const e: Entry = entry
         ? { ...entry, answer: answer.trim(), upgrade: up, retry: undefined, fluency, pronunciation }
         : { id: uid(), date: todayStr(), questionId: q.id, question: q.question, topicName: q.topicName, answer: answer.trim(), upgrade: up, fluency, pronunciation, createdAt: Date.now() };
-      update((s) => ({ ...s, entries: entry ? s.entries.map((x) => (x.id === e.id ? e : x)) : [...s.entries, e] }));
+      const dv: DeepUpgrade = { ...d, id: uid(), answerId: e.id, original: answer.trim(), createdAt: Date.now() };
+      update((s) => ({ ...s, entries: entry ? s.entries.map((x) => (x.id === e.id ? e : x)) : [...s.entries, e], deepUpgrades: [...s.deepUpgrades, dv] }));
+      setDeepId(dv.id);
       // Keep the recording (background; never blocks saving the answer).
       if (answerClips.length) {
         setRecNote('');
         saveRecordings(answerClips, { kind: 'answer', answerId: e.id, questionId: q.id, questionType: inferQuestionType(q.question) })
           .then((failed) => failed && setRecNote('🎙️ Recording not saved. Your answer and scores are saved.'));
       }
-      const n = addPhrases(up.phrases, q.question);
       logActivity();
       // Word tracker: did the spoken answer use today's target words? (background; never blocks saving)
       if (answerFluency || answerClips.length || answerSamples.length) void hunt.run({ ref: `answer:${e.id}`, source: 'daily', question: q.question, transcript: answer.trim() });
-      setSavedMsg(n ? `Saved ${n} new phrase${n > 1 ? 's' : ''} to your Phrase Bank.` : 'These phrases are already in your Phrase Bank.');
+      setSavedMsg(`Upgraded to ${optionsLabel(dv)}. Tap ＋ Save on the phrases you want in your Phrase Bank.`);
       setPractice(false);
       setAttempt('');
       setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
@@ -259,10 +294,10 @@ export default function Today() {
               )}
               <HuntChips question={q.question} />
               <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1">
-                <button className="btn-soft !py-1.5 text-sm" onClick={() => setShowSuggested((v) => !v)} disabled={!ai.hasKey && !q.suggestions?.length} aria-expanded={showSuggested}>
-                  💡 {showSuggested ? 'Hide the suggested answer' : 'Show a suggested answer'}
+                <button className="btn-soft !py-1.5 text-sm" onClick={() => scrollTo('suggested-answer')}>
+                  💡 Suggested answer{q.suggestions?.length ? ` (${q.suggestions.length})` : ''}
                 </button>
-                {!showSuggested && <span className="muted text-xs">Try it yourself first. Peek if you're stuck.</span>}
+                <span className="muted text-xs">Always here, before and after you answer.</span>
                 <Link to="/history?tab=daily" className="ml-auto text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">🗂️ Past questions</Link>
               </div>
             </>
@@ -278,8 +313,6 @@ export default function Today() {
         </div>
       </section>
 
-      {q && showSuggested && <SuggestedAnswer q={q} onClose={() => setShowSuggested(false)} />}
-
       {/* Answer card */}
       {q && (
         <section className="card space-y-3">
@@ -290,9 +323,13 @@ export default function Today() {
           <MicInput value={answer} onChange={setAnswer} onSpeech={(s) => setAnswerSamples((a) => [...a, s])} onAudio={(c) => { setAnswerClips((a) => [...a, c]); setAnswerPron(undefined); }} placeholder="Tap the mic and speak, or type your answer here…" rows={5} />
           {answerFluency ? <FluencyCard stats={answerFluency} /> : answer.trim() && <p className="muted text-xs">🎙️ Answer with the mic to see your pace, filler words, restarts and long pauses.</p>}
           <PronunciationCard clips={answerClips} transcript={answer} result={shownAnswerPron} onResult={onAnswerPron} context={q ? `answering the question "${q.question}"` : undefined} />
+          <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+            <p className="mb-2 text-xs font-semibold text-slate-600 dark:text-slate-300">✨ Upgrade options</p>
+            <AnswerOptionsPicker value={opts} onChange={setOpts} disabled={upgrading} testId="upgrade-options" />
+          </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button className="btn-primary" onClick={doUpgrade} disabled={!answer.trim() || upgrading || !ai.hasKey}>
-              {upgrading ? <Spinner /> : <Icon name="sparkles" className="h-4 w-4" />} {entry?.upgrade ? 'Upgrade again' : 'Upgrade my answer'}
+            <button className="btn-primary" data-testid="upgrade-btn" onClick={doUpgrade} disabled={!answer.trim() || upgrading || !ai.hasKey}>
+              {upgrading ? <Spinner /> : <Icon name="sparkles" className="h-4 w-4" />} {entry?.upgrade ? `Upgrade again · ${optionsLabel(opts)}` : `Upgrade my answer · ${optionsLabel(opts)}`}
             </button>
             <span className="muted text-xs">{answer.trim() ? `${answer.trim().split(/\s+/).length} words` : ''}</span>
           </div>
@@ -315,11 +352,33 @@ export default function Today() {
       {/* Upgrade result */}
       {entry?.upgrade && (
         <div ref={resultRef} className="scroll-mt-20 space-y-4">
-          <UpgradeResult entry={entry} hideModel={practice} />
+          {deep ? (
+            <>
+              <div className="flex flex-wrap items-center gap-1.5" data-testid="deep-versions">
+                <span className="text-xs font-medium text-slate-500">Saved upgrades:</span>
+                {deeps.map((d, i) => (
+                  <span key={d.id} className="inline-flex items-center">
+                    <button className={chip(d.id === deep.id)} onClick={() => showDeep(d)} data-testid="deep-version">V{i + 1} · {optionsLabel(d)}</button>
+                    <button className="ml-0.5 rounded-full p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40" onClick={() => removeDeep(d)} aria-label={`Delete upgrade V${i + 1}`} title="Delete this upgrade" data-testid="deep-delete"><Icon name="trash" className="h-3.5 w-3.5" /></button>
+                  </span>
+                ))}
+              </div>
+              <DeepUpgradeCard
+                up={deep}
+                question={entry.question}
+                hideModel={practice}
+                staleAnswer={deep.original !== entry.answer}
+                onShadow={() => scrollTo('upgrade-shadow')}
+                onReanswer={() => { setPractice(true); setAttempt(''); setAttemptSamples([]); setAttemptClips([]); setAttemptPron(undefined); scrollTo('say-again'); }}
+              />
+            </>
+          ) : (
+            <UpgradeResult entry={entry} hideModel={practice} />
+          )}
 
-          {!practice && <ShadowCard text={entry.upgrade.natural} phrases={entry.upgrade.phrases.map((p) => p.phrase)} hint="Shadow your upgraded answer one sentence at a time: listen, repeat, then compare the model with your own voice." />}
+          {!practice && <div id="upgrade-shadow" className="scroll-mt-20"><ShadowCard text={entry.upgrade.natural} phrases={entry.upgrade.phrases.map((p) => p.phrase)} hint="Shadow your upgraded answer one sentence at a time: listen, repeat, then compare the model with your own voice." /></div>}
 
-          <section className="card space-y-3">
+          <section id="say-again" className="card scroll-mt-20 space-y-3">
             <div>
               <h2 className="h-section">🔁 Say it again</h2>
               <p className="muted">After shadowing, hide the model answer and say it again in your own way, using the new phrases.</p>
@@ -351,6 +410,8 @@ export default function Today() {
           </section>
         </div>
       )}
+
+      {q && <SuggestedAnswer q={q} answered={!!entry?.upgrade} autoStart={false} />}
 
       <Link to="/speed" className="card flex items-center gap-3 transition hover:border-amber-300 dark:hover:border-amber-800" data-testid="speed-link">
         <span className="text-2xl">⚡</span>

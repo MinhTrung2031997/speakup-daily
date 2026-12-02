@@ -160,7 +160,7 @@ try {
   await page.evaluate(() => document.querySelector('button[title="Stop recording"]').click());
   await sleep(500);
   await clickText('Upgrade my answer');
-  await waitText('What I said');
+  await waitText('What jumped the band');
   ok('demo upgrade works', true);
 
   // Shadowing: one take with the fake mic (uploads a recording)
@@ -177,7 +177,7 @@ try {
 
   // 6. Reload → still there (from the database)
   await page.reload({ waitUntil: 'networkidle0' });
-  await waitText('What I said', 20000);
+  await waitText('What jumped the band', 20000);
   ok('answer + upgrade persist after reload', true);
   await page.goto(`${BASE}/progress`, { waitUntil: 'networkidle0' });
   await waitText('Fluency', 20000);

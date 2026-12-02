@@ -1,3 +1,4 @@
+// NOTE (Dec 2026): the daily "Show a suggested answer" toggle is gone (the panel is always open with band chips); scripts/screenshots-upgrade.mjs covers the daily part now.
 // Suggested answers: the daily question's "💡 Show a suggested answer" + the Answer builder's auto-pick path.
 // Mobile screenshots (390px wide) against the real Supabase project. Needs a confirmed throwaway user.
 // Needs a confirmed throwaway user. Usage:

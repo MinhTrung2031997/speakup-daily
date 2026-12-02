@@ -169,6 +169,40 @@ export function mockResponse(task: string, turns: GeminiTurn[]): unknown {
       return LISTEN_DRILL;
     case 'pronunciation':
       return mockPronunciation(last);
+    case 'deep-upgrade': {
+      const his = (last.match(/The learner's answer[^"]*"""([\s\S]*?)"""/)?.[1] || '').trim();
+      const band = last.match(/Target IELTS band: ([0-9.]+)/)?.[1] || '6.5';
+      const style = last.match(/- Style: (\w+)/)?.[1] || 'Natural';
+      const secs = last.match(/Length: ~?([^(]+)\(/)?.[1]?.trim() || '1 minute';
+      const first = his.split(/[.!?]/)[0] || 'I like it';
+      const natural = `Honestly, ${first.charAt(0).toLowerCase()}${first.slice(1)}. The main reason is that it gives me time to recharge, and on top of that it's a nice change from my busy week. For example, last weekend I just took it slow and caught up with friends. So yeah, that's why it really grew on me. [demo · IELTS ${band} · ${style} · ${secs}]`;
+      return {
+        ielts: { overall: 5.5, targetBand: band, summary: 'You get your idea across; linking your reasons is the #1 shift to the next band.', fluency: { band: 5.5, note: 'Clear idea, but short and a bit choppy.' }, vocabulary: { band: 5.5, note: 'Everyday words; some repetition.' }, grammar: { band: 6, note: 'Mostly accurate simple sentences.' }, pronunciation: { band: 6, note: 'Estimated from text only.' } },
+        natural,
+        structure: { point: natural.split('. ')[0], reason: 'The main reason is that it gives me time to recharge', example: 'For example, last weekend I just took it slow', wrapUp: "So yeah, that's why it really grew on me." },
+        bandJumps: [
+          { from: first || '(missing)', to: `Honestly, ${first.toLowerCase()}`, category: 'linking', why: 'A natural opener makes you sound relaxed and fluent.' },
+          { from: '(missing)', to: 'on top of that', category: 'linking', why: 'Adds a second reason smoothly.' },
+          { from: 'I like it', to: 'it really grew on me', category: 'vocabulary', why: 'An idiomatic phrase scores higher than a basic verb.' },
+          { from: '(missing)', to: 'last weekend I just took it slow', category: 'detail', why: 'A concrete example develops your point.' },
+        ],
+        phrases: [{ phrase: 'on top of that', meaning: 'also, in addition', example: "It's cheap, and on top of that it's close." }, { phrase: 'grew on me', meaning: 'I started to like it over time', example: 'This song really grew on me.' }, { phrase: 'took it slow', meaning: 'did things in a relaxed way', example: 'We took it slow on Sunday.' }],
+        corrections: [{ original: 'I very like', better: 'I really like', why: '"Very" can\'t go before a verb.' }],
+        encouragement: 'Nice, you gave a clear opinion straight away.',
+      };
+    }
+    case 'band-suggested': {
+      const band = last.match(/Target IELTS band: ([0-9.]+)/)?.[1] || '6.5';
+      const style = last.match(/- Style: (\w+)/)?.[1] || 'Natural';
+      const stance = last.match(/Angle \/ stance to take: ([^\n]+)/)?.[1] || '';
+      const parts = [
+        { slot: 'Point', text: `Honestly, I'd say it really depends on the day${stance ? ` (${stance})` : ''}.` },
+        { slot: 'Reason', text: 'The main reason is that it helps me unwind, and on top of that it keeps me in a good mood.' },
+        { slot: 'Example', text: 'For example, last Sunday I went for a long walk by the river and felt totally refreshed.' },
+        { slot: 'Wrap-up', text: `So yeah, at the end of the day it's worth it. [demo · IELTS ${band} · ${style}]` },
+      ];
+      return { answer: parts.map((p) => p.text).join(' '), parts, bandNotes: ['"on top of that" links a second reason smoothly.', 'A concrete example ("by the river") develops the idea.'], phrases: [{ phrase: 'on top of that', meaning: 'also, in addition', example: "It's cheap, and on top of that it's close." }, { phrase: 'at the end of the day', meaning: 'in the end; what matters most', example: "At the end of the day, it's your choice." }] };
+    }
     case 'quickfire-fillers':
       // Demo: a believable short answer with one "um".
       return { transcript: 'Um, yeah, I think so. Coffee, definitely.', fillers: { um: 1 } };

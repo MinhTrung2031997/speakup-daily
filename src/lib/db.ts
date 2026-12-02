@@ -19,7 +19,7 @@ import { getDemoMode } from './gemini';
 import type {
   ReplayInfo,
   AppState, BuilderInfo, ListenSession, ChatFeedback, ChatMessage, ChatSession, DailyQuestion, Entry, FluencyStats, Phrase, Profile,
-  PronunciationResult, RecordingItem, RecordingKind, RetryResult, ReviewLog, Settings, ShadowAttemptInput, SoundItem, SuggestedAnswer, Topic, Upgrade, WordSession, SaySession, HuntDay, HuntUse, OverusedSwap, PartnerSession, StoryEntry, DailyPlan, PlanItem, AnswerReview, QuickFireRound,
+  PronunciationResult, RecordingItem, RecordingKind, RetryResult, ReviewLog, Settings, ShadowAttemptInput, SoundItem, SuggestedAnswer, Topic, Upgrade, WordSession, SaySession, HuntDay, HuntUse, OverusedSwap, PartnerSession, StoryEntry, DailyPlan, PlanItem, AnswerReview, QuickFireRound, DeepUpgrade,
 } from './types';
 
 export const PRESET_TOPICS: Topic[] = TOPIC_CATALOGUE.map((t) => ({ id: t.id, name: t.name, emoji: t.emoji, active: true }));
@@ -230,6 +230,17 @@ function quickfireFromRow(r: QuickfireRowIn): QuickFireRound {
     fillerSource: (['gemini', 'chrome', 'mixed'].includes(r.filler_source) ? r.filler_source : 'chrome') as QuickFireRound['fillerSource'],
     createdAt: ms(r.created_at),
   };
+}
+
+type DeepRowIn = { id: string; answer_id: string; data: Json; created_at: string };
+function deepFromRow(r: DeepRowIn): DeepUpgrade | null {
+  const d = r.data as unknown as DeepUpgrade;
+  if (!d || typeof d.answer !== 'string') return null;
+  return { ...d, id: r.id, answerId: r.answer_id, jumps: Array.isArray(d.jumps) ? d.jumps : [], corrections: Array.isArray(d.corrections) ? d.corrections : [], phrases: Array.isArray(d.phrases) ? d.phrases : [], createdAt: d.createdAt || ms(r.created_at) };
+}
+function deepRow(userId: string, x: DeepUpgrade) {
+  const { id, answerId, ...data } = x;
+  return { id, user_id: userId, answer_id: answerId, data: j(data), created_at: ts(x.createdAt) };
 }
 
 function sayRow(userId: string, x: SaySession) {
@@ -476,6 +487,7 @@ export async function loadState(userId: string): Promise<AppState> {
     fetchAll<RecordingRow>('recordings', RECORDING_COLS, 'created_at').catch(() => []),
   ]);
   const wordRows = await fetchAll<WordSessionRowIn>('word_sessions', 'id,session_date,topic,words,progress,completed_at,created_at', 'created_at').catch(() => []);
+  const deepRows = await fetchAll<DeepRowIn>('answer_upgrades', 'id,answer_id,data,created_at', 'created_at').catch(() => []);
   const quickfireRows = await fetchAll<QuickfireRowIn>('quickfire_rounds', 'id,round_date,level,start_limit,avg_start,fillers_per_min,longest_pause,misses,answers,best_index,worst_index,filler_source,created_at', 'created_at').catch(() => []);
   const sayRows = await fetchAll<SayRowIn>('say_sessions', 'id,session_date,input,input_lang,result,picked,shadowed,grade,created_at', 'created_at').catch(() => []);
   const huntDays = await fetchAll<{ id: string; hunt_date: string; targets: Json; created_at: string }>('word_hunt_days', 'id,hunt_date,targets,created_at', 'created_at').catch(() => []);
@@ -591,6 +603,7 @@ export async function loadState(userId: string): Promise<AppState> {
     plans: planRows.map(planFromRow),
     answerReviews: answerReviewRows.map(answerReviewFromRow),
     quickfire: quickfireRows.map(quickfireFromRow),
+    deepUpgrades: deepRows.map(deepFromRow).filter((x): x is DeepUpgrade => !!x),
     hunt: {
       days: huntDays.map((d) => ({ id: d.id, date: d.hunt_date, targets: (Array.isArray(d.targets) ? d.targets : []) as unknown as HuntDay['targets'], createdAt: ms(d.created_at) })),
       uses: huntUses.map((u) => ({ id: u.id, date: u.hunt_date, phrase: u.phrase, ref: u.answer_ref, source: u.source as HuntUse['source'], level: u.level as HuntUse['level'], evidence: u.evidence, note: u.note, better: u.better, question: u.question, createdAt: ms(u.created_at) })),
@@ -679,6 +692,17 @@ export async function syncChanges(userId: string, prev: AppState, next: AppState
     const ids = new Set(next.entries.map((e) => e.id));
     const gone = prev.entries.filter((e) => !ids.has(e.id)).map((e) => e.id);
     for (const c of chunks(gone)) check(await supabase.from('answers').delete().in('id', c), 'Delete answers');
+  }
+
+  // Deep (IELTS) upgrades: after answers, since each row points at its answer.
+  if ((prev.deepUpgrades || []) !== (next.deepUpgrades || [])) {
+    const old = byId(prev.deepUpgrades || []);
+    const answerIds = new Set(next.entries.map((e) => e.id));
+    const changed = (next.deepUpgrades || []).filter((x) => old.get(x.id) !== x && isUuid(x.id) && isUuid(x.answerId) && answerIds.has(x.answerId));
+    for (const c of chunks(changed)) check(await supabase.from('answer_upgrades').upsert(c.map((x) => deepRow(userId, x))), 'Save answer upgrades');
+    const ids = new Set((next.deepUpgrades || []).map((x) => x.id));
+    const gone = (prev.deepUpgrades || []).filter((x) => !ids.has(x.id)).map((x) => x.id);
+    for (const c of chunks(gone)) check(await supabase.from('answer_upgrades').delete().in('id', c), 'Delete answer upgrades');
   }
 
   // Phrases (+ new review logs)
@@ -1080,7 +1104,7 @@ export async function importLegacy(userId: string, legacy: AppState, current: Ap
 // ---------------------------------------------------------------------------
 export async function resetAll(userId: string): Promise<void> {
   // Children cascade: answers -> fluency_stats, phrases -> phrase_reviews, chat_sessions -> chat_messages.
-  for (const t of ['recordings', 'shadowing_attempts', 'fluency_stats', 'answers', 'phrases', 'chat_sessions', 'daily_questions', 'daily_activity', 'listening_sessions', 'pronunciation_items', 'word_sessions', 'say_sessions', 'word_hunt_days', 'word_hunt_uses', 'overused_swaps', 'partner_sessions', 'story_bank', 'daily_plans', 'answer_reviews', 'quickfire_rounds'] as const) {
+  for (const t of ['recordings', 'shadowing_attempts', 'fluency_stats', 'answers', 'phrases', 'chat_sessions', 'daily_questions', 'daily_activity', 'listening_sessions', 'pronunciation_items', 'word_sessions', 'say_sessions', 'word_hunt_days', 'word_hunt_uses', 'overused_swaps', 'partner_sessions', 'story_bank', 'daily_plans', 'answer_reviews', 'quickfire_rounds', 'answer_upgrades'] as const) {
     check(await supabase.from(t).delete().eq('user_id', userId), `Delete ${t}`);
   }
   check(await supabase.from('topics').delete().eq('user_id', userId).eq('is_custom', true), 'Delete custom topics');

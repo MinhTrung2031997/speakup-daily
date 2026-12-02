@@ -2,8 +2,9 @@ import { generateJSON, type GeminiConfig, type GeminiTurn } from './gemini';
 import * as LP from './learnPrompts';
 import * as SB from './sayItBetter';
 import * as WH from './wordHunt';
+import { deepUpgradePrompt, suggestedAnswerBandPrompt, targetWordRange } from './upgrade';
 import type { UsageLevel } from './learnPrompts';
-import type { BuilderLength, BuilderLevel, BuilderPart, ChatFeedback, ChatMessage, Correction, ListenDrill, ListenLine, PhraseItem, Profile, PronunciationResult, PronWord, QuestionType, RetellResult, RetryResult, Upgrade } from './types';
+import type { AnswerOptions, DeepUpgrade, IeltsBand, BuilderLength, BuilderLevel, BuilderPart, ChatFeedback, ChatMessage, Correction, ListenDrill, ListenLine, PhraseItem, Profile, PronunciationResult, PronWord, QuestionType, RetellResult, RetryResult, Upgrade } from './types';
 
 const TONE = `You are "Coach Mia", a warm, encouraging English speaking coach for a Vietnamese learner (around B1–B2).
 The learner knows a lot of vocabulary but struggles to USE it naturally and logically when speaking.
@@ -42,6 +43,8 @@ export interface QuestionResult {
 // in when the topic itself is about work or tech; otherwise the AI never sees it.
 const WORK_TOPIC = /work|career|job|tech|software|engineer|coding|AI\b|office|interview|meeting/i;
 const NO_JOB_RULE = `- Do NOT mention the learner's job, profession, coding, software or tech unless the topic itself is about work or tech. Never start with "As a ...". Keep it about everyday life, people, places, feelings, opinions and experiences anyone could talk about.`;
+
+export const isWorkTopic = (topic: string) => WORK_TOPIC.test(topic);
 
 /** The profile the AI sees for a topic: no job unless the topic is about work or tech. */
 export function profileForTopic(p: Profile, topic: string): Profile {
@@ -168,9 +171,9 @@ export const DEFAULT_SLOTS: Record<QuestionType, string[]> = {
 };
 
 // ~130 wpm; 120s = "Extended" (about 250-300 words).
-export const LENGTH_WORDS: Record<BuilderLength, number> = { 20: 50, 45: 110, 90: 220, 120: 270 };
-export const LENGTH_LABEL: Record<BuilderLength, string> = { 20: '20s', 45: '45s', 90: '90s', 120: 'Extended' };
-export const lengthText = (s: BuilderLength) => (s === 120 ? 'Extended (2 min)' : `~${s}s`);
+export const LENGTH_WORDS: Record<BuilderLength, number> = { 20: 50, 30: 70, 45: 110, 60: 140, 90: 220, 120: 270 };
+export const LENGTH_LABEL: Record<BuilderLength, string> = { 20: '20s', 30: '30s', 45: '45s', 60: '1 min', 90: '90s', 120: 'Extended' };
+export const lengthText = (s: BuilderLength) => (s === 120 ? 'Extended (2 min)' : s === 60 ? '~1 min' : `~${s}s`);
 
 /**
  * Longer answers get more parts (EL/ES, Nov 17): 90s+ = 2 reasons + 2 short examples + a personal touch
@@ -819,4 +822,131 @@ JSON shape: {"transcript": string, "fillers": {"<filler>": number}}`;
     if (key && c) fillers[key] = (fillers[key] || 0) + c;
   }
   return { transcript: typeof r.transcript === 'string' ? r.transcript : '', fillers, total: Object.values(fillers).reduce((a, b) => a + b, 0) };
+}
+
+
+// ---------- Deep (IELTS) upgrade + band-targeted suggested answer (EL's prompts in upgrade.ts) ----------
+const halfBand = (v: unknown, d = 5): number => {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return d;
+  return Math.min(9, Math.max(3, Math.round(n * 2) / 2));
+};
+const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
+const JUMP_CATS = ['linking', 'vocabulary', 'grammar', 'flow', 'detail'] as const;
+
+export type DeepUpgradeResult = Omit<DeepUpgrade, 'id' | 'answerId' | 'createdAt' | 'original'>;
+
+/** Deep upgrade of the learner's OWN answer to a target band / style / length, with the band estimate and "what jumped the band". */
+export async function deepUpgrade(
+  cfg: GeminiConfig,
+  profile: Profile,
+  topic: string,
+  question: string,
+  answer: string,
+  opts: AnswerOptions & { earlier?: string[]; pronunciationScore?: number },
+): Promise<DeepUpgradeResult> {
+  const work = isWorkTopic(topic);
+  const prompt = deepUpgradePrompt({
+    profileText: profileText(profileForTopic(profile, topic)),
+    question,
+    answer,
+    options: { style: opts.style, band: opts.band, seconds: opts.seconds, earlier: opts.earlier, pronunciationScore: opts.pronunciationScore, topicIsWork: work },
+  });
+  const range = targetWordRange(opts.seconds);
+  let r = await generateJSON<Record<string, unknown>>(cfg, 'deep-upgrade', TONE, [{ role: 'user', text: prompt }], 0.7);
+  // The model tends to stop early on long targets: one follow-up when it is far too short.
+  const n0 = wordCount(str(r.natural));
+  if (n0 && n0 < range.min * 0.8) {
+    try {
+      const fix = await generateJSON<Record<string, unknown>>(cfg, 'deep-upgrade', TONE, [
+        { role: 'user', text: prompt },
+        { role: 'model', text: JSON.stringify(r) },
+        { role: 'user', text: `"natural" is too short: ${n0} words. Rewrite it to ${range.min}-${range.max} words by developing HIS ideas (a second reason, a short example, a personal touch). Keep everything else consistent. Same JSON shape.` },
+      ], 0.7);
+      if (wordCount(str(fix.natural)) > n0) r = fix;
+    } catch { /* keep the first answer */ }
+  }
+  const natural = str(r.natural);
+  if (!natural) throw new Error('The AI did not return an upgraded answer. Please try again.');
+  const ie = (r.ielts || {}) as Record<string, unknown>;
+  const sub = (k: string) => {
+    const o = (ie[k] || {}) as Record<string, unknown>;
+    return { band: halfBand(o.band), note: str(o.note) };
+  };
+  const st = (r.structure || {}) as Record<string, unknown>;
+  const low = natural.toLowerCase();
+  const phrases = phraseList(r.phrases);
+  const exact = phrases.filter((p) => low.includes(p.phrase.toLowerCase().replace(/[.,!?…"']+$/, '')));
+  return {
+    band: opts.band,
+    style: opts.style,
+    seconds: opts.seconds,
+    ielts: {
+      overall: halfBand(ie.overall),
+      summary: str(ie.summary),
+      fluency: sub('fluency'),
+      vocabulary: sub('vocabulary'),
+      grammar: sub('grammar'),
+      pronunciation: { ...sub('pronunciation'), source: typeof opts.pronunciationScore === 'number' ? 'audio' : 'text' },
+    },
+    answer: natural,
+    structure: { point: str(st.point), reason: str(st.reason), example: str(st.example), wrapUp: str(st.wrapUp ?? st.wrap_up) },
+    jumps: arr<Record<string, unknown>>(r.bandJumps)
+      .map((j) => {
+        const c = str(j?.category).toLowerCase();
+        return { from: str(j?.from) || '(missing)', to: str(j?.to), category: ((JUMP_CATS as readonly string[]).includes(c) ? c : 'flow') as DeepUpgrade['jumps'][number]['category'], why: str(j?.why) };
+      })
+      .filter((j) => j.to)
+      .slice(0, 5),
+    corrections: arr<Record<string, unknown>>(r.corrections)
+      .map((c): Correction => ({ original: str(c?.original), better: str(c?.better), why: str(c?.why) }))
+      .filter((c) => c.better)
+      .slice(0, 3),
+    phrases: (exact.length ? exact : phrases).slice(0, 5),
+    encouragement: str(r.encouragement),
+  };
+}
+
+/** A suggested answer for a band / style / length (EL's suggestedAnswerBandPrompt). */
+export async function bandSuggestedAnswer(
+  cfg: GeminiConfig,
+  profile: Profile,
+  topic: string,
+  question: string,
+  starters: string[],
+  opts: AnswerOptions & { earlier?: string[] },
+  stance?: string,
+): Promise<{ answer: string; parts: BuilderPart[]; bandNotes: string[]; phrases: PhraseItem[] }> {
+  const prompt = suggestedAnswerBandPrompt({
+    profileText: profileText(profileForTopic(profile, topic)),
+    question,
+    starters,
+    options: { style: opts.style, band: opts.band as IeltsBand, seconds: opts.seconds, earlier: opts.earlier, topicIsWork: isWorkTopic(topic) },
+    stance,
+  });
+  const range = targetWordRange(opts.seconds);
+  let r = await generateJSON<Record<string, unknown>>(cfg, 'band-suggested', TONE, [{ role: 'user', text: prompt }], 0.7);
+  const n0 = wordCount(str(r.answer));
+  if (n0 && n0 < range.min * 0.8) {
+    try {
+      const fix = await generateJSON<Record<string, unknown>>(cfg, 'band-suggested', TONE, [
+        { role: 'user', text: prompt },
+        { role: 'model', text: JSON.stringify(r) },
+        { role: 'user', text: `Too short: ${n0} words. Rewrite "answer" to ${range.min}-${range.max} words (add a second reason, a short example or a quick contrast). Same rules, same JSON shape.` },
+      ], 0.7);
+      if (wordCount(str(fix.answer)) > n0) r = fix;
+    } catch { /* keep the first answer */ }
+  }
+  const answer = str(r.answer);
+  if (!answer) throw new Error('The AI did not return a model answer. Please try again.');
+  const parts = arr<Record<string, unknown>>(r.parts).map((p) => ({ slot: str(p?.slot) || 'Answer', text: str(p?.text) })).filter((p) => p.text);
+  const low = answer.toLowerCase();
+  const all = phraseList(r.phrases);
+  const exact = all.filter((p) => low.includes(p.phrase.toLowerCase().replace(/[.,!?…"']+$/, '')));
+  return {
+    answer,
+    parts: parts.length ? parts : [{ slot: 'Answer', text: answer }],
+    bandNotes: arr<unknown>(r.bandNotes).map((x) => str(x)).filter(Boolean).slice(0, 4),
+    phrases: (exact.length ? exact : all).slice(0, 5),
+  };
 }

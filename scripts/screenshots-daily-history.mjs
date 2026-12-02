@@ -1,3 +1,4 @@
+// NOTE (Dec 2026): the daily suggested answer now uses band/style/time chips (no Extended / level switch per version); see scripts/screenshots-upgrade.mjs. History part still applies.
 // Daily history + longer ("Extended") and multiple ("➕ Another angle") suggested answers.
 // Mobile screenshots (390px wide) against the real Supabase project. Needs a confirmed throwaway user.
 // Needs a confirmed throwaway user. Usage:

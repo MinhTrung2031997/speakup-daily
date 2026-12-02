@@ -1,44 +1,37 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../lib/store';
 import { useAIConfig } from '../lib/hooks';
-import { builderAnswer, profileForTopic, DEFAULT_SLOTS, inferQuestionType, LENGTH_LABEL, lengthText, nextStance } from '../lib/ai';
+import { bandSuggestedAnswer, DEFAULT_SLOTS, inferQuestionType, LENGTH_LABEL, nextStance } from '../lib/ai';
+import AnswerOptionsPicker from './AnswerOptionsPicker';
+import { loadAnswerOptions, optionsLabel } from '../lib/answerPrefs';
 import { errorText } from '../lib/gemini';
-import { loadBuilderPrefs } from '../lib/builderPrefs';
 import { cleanPhrase } from '../lib/diff';
 import { uid } from '../lib/date';
-import type { BuilderLength, BuilderLevel, DailyQuestion, PhraseItem, SuggestedAnswer as Suggested } from '../lib/types';
+import type { AnswerOptions, DailyQuestion, PhraseItem, Profile, SuggestedAnswer as Suggested } from '../lib/types';
 import BuilderResult from './BuilderResult';
 import { ShadowCard } from './ShadowPractice';
 import { ErrorBox, Spinner } from './ui';
 import Icon from './Icon';
 import { askConfirm } from './ConfirmDialog';
 
-const LEVELS: BuilderLevel[] = ['Simple', 'Natural', 'Fluent'];
-const LENGTHS: BuilderLength[] = [20, 45, 90, 120];
-const pill = (on: boolean) =>
-  `rounded-full border px-2.5 py-1 text-xs transition ${on
-    ? 'border-blue-600 bg-blue-600 text-white dark:border-blue-400 dark:bg-blue-500 dark:text-slate-950'
-    : 'border-slate-300 bg-white text-slate-700 hover:border-blue-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200'}`;
-
-/** Build one suggested answer from the daily question's idea starters (one builderAnswer call). */
+/** Build one suggested answer for a band / style / speaking time (EL's suggestedAnswerBandPrompt). */
 async function suggest(
   ai: ReturnType<typeof useAIConfig>,
-  profile: Parameters<typeof builderAnswer>[1],
+  profile: Profile,
   q: DailyQuestion,
-  level: BuilderLevel,
-  seconds: BuilderLength,
+  opts: AnswerOptions,
   earlier: Suggested[] = [],
   stance?: string,
 ): Promise<Suggested> {
   const qtype = inferQuestionType(q.question);
-  const base = DEFAULT_SLOTS[qtype];
   const starters = q.starters.filter((s) => s.trim());
-  const more = { earlier: earlier.map((v) => v.answer), stance };
-  const r = starters.length
-    ? await builderAnswer(ai, profile, qtype, q.question, base, { 'Ideas to use': starters.join('; ') }, level, seconds, 'starters', more)
-    : await builderAnswer(ai, profile, qtype, q.question, base, {}, level, seconds, 'auto', more);
-  const parts = r.parts.length ? r.parts : [{ slot: r.slots[0], text: r.answer }];
-  return { id: uid(), ...(stance ? { stance } : {}), qtype, slots: r.slots, ideas: r.ideas, level, seconds, answer: r.answer, parts, phrases: r.phrases, createdAt: Date.now() };
+  const r = await bandSuggestedAnswer(ai, profile, q.topicName, q.question, starters, { ...opts, earlier: earlier.map((v) => v.answer).slice(-4) }, stance);
+  const slots = r.parts.map((p) => p.slot);
+  return {
+    id: uid(), ...(stance ? { stance } : {}), qtype, slots: slots.length ? slots : DEFAULT_SLOTS[qtype], ideas: {},
+    level: opts.style, seconds: opts.seconds, band: opts.band, bandNotes: r.bandNotes,
+    answer: r.answer, parts: r.parts, phrases: r.phrases, createdAt: Date.now(),
+  };
 }
 
 /** All phrases across every suggested version (deduped). */
@@ -61,48 +54,39 @@ export function reusedPhrases(list: Suggested[] | undefined, answer: string) {
   return phrases.map((p) => ({ phrase: p.phrase, used: a.includes(norm(cleanPhrase(p.phrase))) }));
 }
 
-const versionLabel = (v: Suggested, i: number) => `V${i + 1} · ${v.level} · ${LENGTH_LABEL[v.seconds] || `${v.seconds}s`}${v.stance ? ` · ${v.stance}` : ''}`;
+const versionLabel = (v: Suggested, i: number) => `V${i + 1} · ${v.band ? optionsLabel({ band: v.band, style: v.level, seconds: v.seconds }) : `${v.level} · ${LENGTH_LABEL[v.seconds] || `${v.seconds}s`}`}${v.stance ? ` · ${v.stance}` : ''}`;
 
 /**
- * Suggested answers for a daily question: every version is kept (no cap; one row each in suggested_answers).
- * The open version has a level / length switcher (writes a NEW version at that level / length, the old one
- * stays); "➕ Another angle" adds a version with a rotated stance and new phrases; 🗑️ deletes one version
- * permanently after a confirm popup.
+ * Suggested answers for a daily question, always available (before and after answering).
+ * Style / IELTS band / speaking-time chips + "Generate" add a NEW version each time (no cap; one row each in
+ * suggested_answers). "➕ Another angle" adds a version with a rotated stance; 🗑️ deletes one version permanently
+ * after a confirm popup. Older versions (Standard / Extended / Another angle, no band) still show as before.
  */
-export default function SuggestedAnswer({ q, onClose, autoStart = true }: { q: DailyQuestion; onClose?: () => void; autoStart?: boolean }) {
+export default function SuggestedAnswer({ q, onClose, autoStart = true, answered = true }: { q: DailyQuestion; onClose?: () => void; autoStart?: boolean; answered?: boolean }) {
   const { state, update, addPhrases } = useStore();
   const ai = useAIConfig();
   const list = q.suggestions || [];
-  const [openId, setOpenId] = useState(list[list.length - 1]?.id || '');
-  const [busy, setBusy] = useState<'' | 'rewrite' | 'add'>('');
+  const [openId, setOpenId] = useState(answered ? list[list.length - 1]?.id || '' : '');
+  const [opts, setOpts] = useState<AnswerOptions>(() => loadAnswerOptions());
+  const [busy, setBusy] = useState<'' | 'add'>('');
   const [error, setError] = useState('');
   const [retry, setRetry] = useState<() => void>(() => () => {});
 
   const save = (next: Suggested[]) => update((st) => ({ ...st, questions: st.questions.map((x) => (x.id === q.id ? { ...x, suggestions: next } : x)) }));
   const current = () => state.questions.find((x) => x.id === q.id)?.suggestions || [];
 
-  const run = async (kind: 'rewrite' | 'add', fn: () => Promise<void>) => {
-    setBusy(kind);
+  const run = async (fn: () => Promise<void>) => {
+    setBusy('add');
     setError('');
-    setRetry(() => () => run(kind, fn));
+    setRetry(() => () => run(fn));
     try { await fn(); } catch (e) { setError(errorText(e)); } finally { setBusy(''); }
   };
 
-  /** Another level / length of one version: saved as a NEW version (same stance); the old one is kept. */
-  const rewrite = (v: Suggested, level: BuilderLevel, seconds: BuilderLength) => run('rewrite', async () => {
-    const others = current().filter((x) => x.id !== v.id);
-    const nv = await suggest(ai, profileForTopic(state.profile, q.topicName), q, level, seconds, others, v.stance);
-    save([...current(), nv]);
-    addPhrases(nv.phrases, q.question, 'suggested'); // auto-collect highlighted phrases into the word bank
-    setOpenId(nv.id);
-    setTimeout(() => document.getElementById(`sv-${nv.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
-  });
-
-  /** First version, or "➕ Another angle": a new version added below the others. */
-  const add = (level: BuilderLevel, seconds: BuilderLength) => run('add', async () => {
+  /** A new version with the chosen options (angle = rotated stance for "Another angle"). */
+  const add = (angle = false) => run(async () => {
     const prev = current();
-    const nv = await suggest(ai, profileForTopic(state.profile, q.topicName), q, level, seconds, prev, prev.length ? nextStance(prev.map((x) => x.stance)) : undefined);
-    save([...prev, nv]);
+    const nv = await suggest(ai, state.profile, q, opts, prev, angle && prev.length ? nextStance(prev.map((x) => x.stance)) : undefined);
+    save([...current(), nv]);
     addPhrases(nv.phrases, q.question, 'suggested'); // auto-collect highlighted phrases into the word bank
     setOpenId(nv.id);
     setTimeout(() => document.getElementById(`sv-${nv.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
@@ -115,32 +99,43 @@ export default function SuggestedAnswer({ q, onClose, autoStart = true }: { q: D
     if (openId === v.id) setOpenId(next[next.length - 1]?.id || '');
   };
 
-  // First open: build V1 (Natural or the last builder level, 45s); later opens reuse the saved versions.
+  // Replay / History: the first open builds V1 with the last-used options. Today never auto-generates.
   useEffect(() => {
-    if (autoStart && !list.length && ai.hasKey) add(loadBuilderPrefs().level, 45);
+    if (autoStart && !list.length && ai.hasKey) add();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q.id]);
 
-  const open = list.find((v) => v.id === openId) || list[list.length - 1];
+  const open = list.find((v) => v.id === openId);
 
   return (
     <div className="space-y-3" id="suggested-answer">
-      {!list.length && (
-        <section className="card">
-          <h2 className="h-section mb-2">💡 Suggested answer</h2>
-          {busy ? <div className="flex items-center gap-3 py-4 text-slate-500"><Spinner /> Writing a model answer from the idea starters…</div> : <p className="muted">No suggested answer yet.</p>}
-        </section>
-      )}
+      <section className="card space-y-3" data-testid="suggested-panel">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="h-section">💡 Suggested answer</h2>
+          {onClose && <button className="btn-ghost !px-2.5 !py-1.5 text-xs" onClick={onClose}>🙈 Hide</button>}
+        </div>
+        <p className="muted text-xs">{!answered && !list.length ? "Try it yourself first, or build a model answer at the level you're aiming for." : 'Pick a style, a target band and a speaking time. Every version is saved.'}</p>
+        <AnswerOptionsPicker value={opts} onChange={setOpts} disabled={!!busy} testId="suggested-options" />
+        <div className="flex flex-wrap items-center gap-2">
+          <button className="btn-primary !py-1.5 text-sm" disabled={!!busy || !ai.hasKey} onClick={() => add()} data-testid="suggested-generate">
+            {busy ? <Spinner /> : <Icon name="sparkles" className="h-4 w-4" />} {list.length ? 'New version' : 'Suggest an answer'} · {optionsLabel(opts)}
+          </button>
+          {list.length > 0 && <button className="btn-soft !py-1.5 text-sm" disabled={!!busy || !ai.hasKey} onClick={() => add(true)}>➕ Another angle</button>}
+          {list.length > 0 && <span className="muted text-xs" data-testid="version-count">{list.length} version{list.length > 1 ? 's' : ''} saved</span>}
+        </div>
+        {busy && <div className="flex items-center gap-3 text-sm text-slate-500"><Spinner /> Writing V{list.length + 1} at {optionsLabel(opts)}…</div>}
+        <ErrorBox error={error} onRetry={retry} />
+      </section>
 
       {list.map((v, i) => {
         const isOpen = open?.id === v.id;
         if (!isOpen) {
           return (
             <div key={v.id} id={`sv-${v.id}`} data-version={i + 1} className="card flex w-full scroll-mt-20 items-center gap-1 !py-2 !pr-2">
-              <button className="flex min-w-0 flex-1 items-center justify-between gap-2 py-1 text-left" onClick={() => setOpenId(v.id)} aria-expanded="false">
+              <button className="flex min-w-0 flex-1 items-center justify-between gap-2 py-1 text-left" onClick={() => setOpenId(v.id)} aria-expanded="false" data-testid="version-open">
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold">💡 {versionLabel(v, i)}</span>
-                  <span className="line-clamp-1 text-xs text-slate-500 dark:text-slate-400">{v.answer}</span>
+                  {answered && <span className="line-clamp-1 text-xs text-slate-500 dark:text-slate-400">{v.answer}</span>}
                 </span>
                 <Icon name="chevron-down" className="h-4 w-4 shrink-0 text-slate-400" />
               </button>
@@ -150,11 +145,12 @@ export default function SuggestedAnswer({ q, onClose, autoStart = true }: { q: D
         }
         const controls = (
           <div className="mb-3 space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {LEVELS.map((l) => <button key={l} className={pill(v.level === l)} disabled={!!busy} onClick={() => l !== v.level && rewrite(v, l, v.seconds)}>{l}</button>)}
-              <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
-              {LENGTHS.map((n) => <button key={n} className={pill(v.seconds === n)} disabled={!!busy} onClick={() => n !== v.seconds && rewrite(v, v.level, n)}>{LENGTH_LABEL[n]}</button>)}
-            </div>
+            {!!v.bandNotes?.length && (
+              <div className="rounded-xl bg-emerald-50 p-2.5 text-sm dark:bg-emerald-950/30" data-testid="band-notes">
+                <p className="mb-1 text-xs font-semibold text-emerald-800 dark:text-emerald-300">Why this hits IELTS {v.band}</p>
+                <ul className="list-disc space-y-0.5 pl-5 text-slate-700 dark:text-slate-200">{v.bandNotes.map((n) => <li key={n}>{n}</li>)}</ul>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-slate-500" data-testid="version-label">{versionLabel(v, i)}</span>
               <button className="rounded-lg p-2 text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40" disabled={!!busy} onClick={() => remove(v)} aria-label={`Delete version V${i + 1}`} title="Delete this version" data-testid="version-delete"><Icon name="trash" className="h-4 w-4" /></button>
@@ -167,28 +163,15 @@ export default function SuggestedAnswer({ q, onClose, autoStart = true }: { q: D
               entry={{ upgrade: { natural: v.answer, phrases: v.phrases }, builder: { qtype: v.qtype, slots: v.slots, picks: v.ideas, level: v.level, seconds: v.seconds, parts: v.parts, source: 'starters' } }}
               title={list.length > 1 ? `💡 Suggested answer V${i + 1}` : '💡 Suggested answer'}
               controls={controls}
-              busy={busy === 'rewrite'}
+              busy={false}
               onSave={(items) => addPhrases(items, q.question, 'suggested')}
             />
-            {busy !== 'rewrite' && <ShadowCard text={v.answer} phrases={v.phrases.map((p) => p.phrase)} hint="Shadow the suggested answer one sentence at a time, then answer in your own words." />}
+            <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => setOpenId('')}>Collapse</button>
+            <ShadowCard text={v.answer} phrases={v.phrases.map((p) => p.phrase)} hint="Shadow the suggested answer one sentence at a time, then answer in your own words." />
           </div>
         );
       })}
 
-      {busy === 'add' && list.length > 0 && (
-        <section className="card flex items-center gap-3 text-slate-500"><Spinner /> Writing V{list.length + 1} with a different angle and new phrases…</section>
-      )}
-      <ErrorBox error={error} onRetry={retry} />
-
-      <div className="flex flex-wrap items-center gap-2">
-        {list.length > 0 && (
-          <button className="btn-soft !py-1.5 text-sm" disabled={!!busy || !ai.hasKey} onClick={() => add(open?.level || loadBuilderPrefs().level, open?.seconds || 45)}>
-            ➕ Another angle
-          </button>
-        )}
-        {list.length > 0 && <span className="muted text-xs" data-testid="version-count">{list.length} version{list.length > 1 ? 's' : ''} saved · {lengthText(open?.seconds || 45)}</span>}
-        {onClose && <button className="btn-ghost ml-auto !px-2.5 !py-1.5 text-xs" onClick={onClose}>🙈 Hide</button>}
-      </div>
     </div>
   );
 }

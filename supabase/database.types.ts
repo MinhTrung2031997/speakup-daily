@@ -818,6 +818,12 @@ export type Database = {
         Update: { id?: string; user_id?: string; local_date?: string; kind?: string; title?: string | null; body?: string | null; sent?: number; status?: string | null; created_at?: string }
         Relationships: []
       }
+      answer_upgrades: {
+        Row: { id: string; user_id: string; answer_id: string; data: Json; created_at: string }
+        Insert: { id?: string; user_id?: string; answer_id: string; data: Json; created_at?: string }
+        Update: { id?: string; user_id?: string; answer_id?: string; data?: Json; created_at?: string }
+        Relationships: []
+      }
       quickfire_rounds: {
         Row: { id: string; user_id: string; round_date: string; level: string; start_limit: number; avg_start: number | null; fillers_per_min: number | null; longest_pause: number | null; misses: number; answers: Json; best_index: number | null; worst_index: number | null; filler_source: string; created_at: string }
         Insert: { id?: string; user_id?: string; round_date: string; level?: string; start_limit?: number; avg_start?: number | null; fillers_per_min?: number | null; longest_pause?: number | null; misses?: number; answers?: Json; best_index?: number | null; worst_index?: number | null; filler_source?: string; created_at?: string }

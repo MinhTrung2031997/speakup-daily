@@ -137,7 +137,45 @@ export interface ReplayInfo {
 
 export type QuestionType = 'Opinion' | 'Experience' | 'Compare' | 'Describe' | 'Hypothetical' | 'Small talk';
 export type BuilderLevel = 'Simple' | 'Natural' | 'Fluent';
-export type BuilderLength = 20 | 45 | 90 | 120;
+export type BuilderLength = 20 | 30 | 45 | 60 | 90 | 120;
+
+/** IELTS-style options for the deep upgrade and the suggested answer (Dec 2026). */
+export type IeltsBand = '5.5' | '6.0' | '6.5' | '7.0';
+export type AnswerStyle = BuilderLevel; // Simple | Natural | Fluent (same chips as Suggested answer)
+export type TargetLength = 30 | 60 | 90 | 120;
+export interface AnswerOptions { band: IeltsBand; style: AnswerStyle; seconds: TargetLength }
+
+/** One IELTS sub-score: band (4.0-8.5 in 0.5 steps) + a short note. */
+export interface BandScore { band: number; note: string }
+
+/** One deep upgrade of a daily answer (answer_upgrades; many per answer, each deletable). Shape follows EL's upgrade.ts. */
+export interface DeepUpgrade {
+  id: string;
+  answerId: string;
+  band: IeltsBand;
+  style: AnswerStyle;
+  seconds: TargetLength;
+  /** His answer text at the time of the upgrade. */
+  original: string;
+  /** Estimate of his ORIGINAL answer on the 4 IELTS Speaking criteria. */
+  ielts: {
+    overall: number;
+    summary: string;
+    fluency: BandScore;
+    vocabulary: BandScore;
+    grammar: BandScore;
+    /** 'audio' = his pronunciation check was used; 'text' = estimated from the transcript only. */
+    pronunciation: BandScore & { source: 'audio' | 'text' };
+  };
+  answer: string;
+  structure: { point: string; reason: string; example: string; wrapUp: string };
+  /** "What jumped the band": before -> after with a one-line why. */
+  jumps: { from: string; to: string; category: 'linking' | 'vocabulary' | 'grammar' | 'flow' | 'detail'; why: string }[];
+  corrections: Correction[];
+  phrases: PhraseItem[];
+  encouragement: string;
+  createdAt: number;
+}
 
 export interface BuilderPart {
   slot: string;
@@ -170,6 +208,10 @@ export interface SuggestedAnswer {
   ideas: Record<string, string>;
   level: BuilderLevel;
   seconds: BuilderLength;
+  /** Target IELTS band (versions made with the band / style / length picker). */
+  band?: IeltsBand;
+  /** What makes this version hit the band (EL's bandNotes). */
+  bandNotes?: string[];
   answer: string;
   parts: BuilderPart[];
   phrases: PhraseItem[];
@@ -251,6 +293,8 @@ export interface AppState {
   answerReviews: AnswerReview[];
   /** Reply speed meter rounds (quickfire_rounds), oldest first. */
   quickfire: QuickFireRound[];
+  /** Deep (IELTS) upgrades of daily answers, oldest first. */
+  deepUpgrades: DeepUpgrade[];
   sounds: SoundItem[];
   /** Saved mic recordings (recordings table + private bucket), oldest first. Kept permanently. */
   recordings: RecordingItem[];
