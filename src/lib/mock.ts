@@ -169,6 +169,47 @@ export function mockResponse(task: string, turns: GeminiTurn[]): unknown {
       return LISTEN_DRILL;
     case 'pronunciation':
       return mockPronunciation(last);
+    case 'ielts-writing-outline': {
+      const t2 = /Task 2/.test(last);
+      return {
+        paragraphs: t2
+          ? [{ label: 'Introduction', goal: 'Paraphrase the question and give your clear position.', bullets: ['Restate the topic in your own words', 'State your opinion in one sentence'] },
+            { label: 'Body 1', goal: 'Your strongest reason with an example.', bullets: ['Main reason', 'Real example from Vietnam'] },
+            { label: 'Body 2', goal: 'Second reason or the other side.', bullets: ['Second reason', 'Short concession + reply'] },
+            { label: 'Conclusion', goal: 'Sum up your view without new ideas.', bullets: ['Restate position', 'One-line final thought'] }]
+          : [{ label: 'Opening', goal: 'Say why you are writing.', bullets: ['Greeting', 'Purpose in one sentence'] },
+            { label: 'Point 1', goal: 'Cover the first bullet / main trend.', bullets: ['Key detail', 'Number or example'] },
+            { label: 'Point 2', goal: 'Cover the next bullet / comparison.', bullets: ['Contrast', 'Effect on you'] },
+            { label: 'Close', goal: 'Request or overview, then sign off.', bullets: ['What you want next', 'Polite ending'] }],
+        vocab: [{ phrase: 'a growing number of', meaning: 'more and more' }, { phrase: 'in the long run', meaning: 'over a long time' }, { phrase: 'play a key part in', meaning: 'be important for' }, { phrase: 'by contrast', meaning: 'showing a difference' }],
+      };
+    }
+    case 'ielts-writing-eval': {
+      const band = last.match(/aiming for Band ([0-9.]+)/)?.[1] || '6.5';
+      const essay = (last.match(/Learner's writing:\n"""([\s\S]*?)"""/)?.[1] || '').trim();
+      const words = Number(last.match(/learner wrote (\d+) words/)?.[1] || 0);
+      const min = Number(last.match(/minimum (\d+) words/)?.[1] || 250);
+      const short = words < min;
+      const sents = essay.split(/(?<=[.!?])\s+/).filter((x) => x.trim().length > 8).slice(0, 4);
+      const fixes = sents.map((x, i) => ({
+        original: x.trim(),
+        better: i === 0 ? `It is widely argued that ${x.trim().charAt(0).toLowerCase()}${x.trim().slice(1)}` : i === 1 ? `In the long run, ${x.trim().charAt(0).toLowerCase()}${x.trim().slice(1)}` : `${x.trim().replace(/[.!?]$/, '')}, which plays a key part in daily life.`,
+        category: (['task', 'cohesion', 'vocabulary', 'grammar'] as const)[i % 4],
+        why: ['States your position more clearly.', 'Links the idea to the bigger picture.', 'A natural, precise collocation.', 'Adds a relative clause for range.'][i % 4],
+      }));
+      const paras = essay.split(/\n\s*\n/).filter(Boolean);
+      const upgraded = [`In the long run, ${(paras[0] || 'this issue matters').trim()}`, ...paras.slice(1).map((x) => x.trim()), `[demo · Band ${band}] A growing number of people agree, and this plays a key part in my view.`].join('\n\n');
+      return {
+        overall: 6, targetBand: band,
+        blocker: short ? `Write at least ${min} words so every part is developed.` : 'Develop each main idea with one specific example.',
+        wordCountNote: short ? `You wrote ${words} words, under the ${min}-word minimum, which lowers Task Response.` : `${words} words, length is fine.`,
+        criteria: { taskResponse: { band: short ? 5.5 : 6, note: 'Clear position, but ideas need fuller support.' }, coherence: { band: 6.5, note: 'Logical paragraphs with some natural linking.' }, vocabulary: { band: 6, note: 'Adequate range; a few repeated words.' }, grammar: { band: 5.5, note: 'Mostly simple sentences; some article errors.' } },
+        inlineFixes: fixes.length ? fixes : [{ original: 'I think it good.', better: 'I believe it is beneficial.', category: 'grammar', why: 'Adds the missing verb.' }],
+        upgradedEssay: upgraded,
+        phrases: [{ phrase: 'in the long run', meaning: 'over a long period', example: 'Saving a little each month pays off in the long run.' }, { phrase: 'a growing number of', meaning: 'more and more', example: 'A growing number of students study online.' }, { phrase: 'plays a key part in', meaning: 'is important for', example: 'Sleep plays a key part in good health.' }],
+        encouragement: 'Nice clear paragraphing, your position is easy to follow.',
+      };
+    }
     case 'ielts-prep':
       return { cues: ['A night market near my home', 'Go every Friday with friends', 'Street food and live music', 'Feels relaxed after a long week'], transitions: ['The place I want to talk about is…', 'What I usually do there is…', 'The main reason I love it is…'] };
     case 'ielts-followup': {

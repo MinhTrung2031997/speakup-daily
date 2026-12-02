@@ -1,5 +1,5 @@
-// IELTS Hub (module 1): goal (target band + track, ielts_goals), 4-skill band tracker with the official overall
-// rounding, Speaking live (trend + last mocks); Writing / Reading / Listening are "coming next".
+// IELTS Hub: goal (target band + track, ielts_goals), 4-skill band tracker with the official overall rounding
+// (average of the scored skills), Speaking + Writing live (trend + recent sessions); Reading / Listening are "coming next".
 import { Link } from 'react-router-dom';
 import { useStore } from '../lib/store';
 import { fmtBand, goalOf, IELTS_TARGETS, IELTS_TRACKS, ieltsPlanSlot, MODE_LABEL, overallBand, setById, skillBands, speakingTrend } from '../lib/ielts';
@@ -8,10 +8,10 @@ import type { IeltsGoal } from '../lib/types';
 import { chip } from '../components/AnswerOptionsPicker';
 import { PageTitle } from '../components/ui';
 import IeltsTrend from '../components/IeltsTrend';
+import { task1For, WRITING_META, writingPlanSlot, writingTrend } from '../lib/ieltsWritingKit';
 import Icon from '../components/Icon';
 
 const NEXT = [
-  { key: 'writing', emoji: '✍️', name: 'Writing', desc: 'Task 1 and Task 2 with a live word count, scored on the 4 official criteria, plus a higher-band rewrite of your own essay.' },
   { key: 'reading', emoji: '📖', name: 'Reading', desc: 'Timed passages with True / False / Not Given, Matching Headings and Summary Completion, showing the exact proof sentence.' },
   { key: 'listening', emoji: '🎧', name: 'Listening', desc: 'Section 1–4 recordings in different accents, played once like the exam, with the distractor traps highlighted afterwards.' },
 ] as const;
@@ -25,6 +25,10 @@ export default function IeltsHub() {
   const trend = speakingTrend(state);
   const latest = [...state.ieltsSpeaking].sort((a, b) => b.createdAt - a.createdAt);
   const slot = ieltsPlanSlot(todayStr());
+  const wslot = writingPlanSlot(todayStr());
+  const wTrend = writingTrend(state);
+  const wLatest = [...state.ieltsWriting].sort((a, b) => b.createdAt - a.createdAt);
+  const t1 = task1For(goal.track);
   const setGoal = (patch: Partial<IeltsGoal>) => update((s) => ({ ...s, ieltsGoal: { ...goalOf(s), ...patch, updatedAt: Date.now() } }));
   const target = Number(goal.targetBand);
 
@@ -51,7 +55,7 @@ export default function IeltsHub() {
           </div>
           <div className="min-w-0 flex-1 text-sm text-slate-600 dark:text-slate-300">
             <p>Target <span className="font-semibold text-emerald-600 dark:text-emerald-400">{goal.targetBand}</span> · {goal.track}</p>
-            <p className="muted text-xs">{scored ? `Average of ${scored} scored skill${scored > 1 ? 's' : ''}, rounded the IELTS way (.25 → .5, .75 → next band).` : 'Do a Speaking mock to get your first band.'}{scored > 0 && scored < 4 ? ' It becomes a real overall once all 4 skills have a score.' : ''}</p>
+            <p className="muted text-xs">{scored ? `Average of ${scored} scored skill${scored > 1 ? 's' : ''}, rounded the IELTS way (.25 → .5, .75 → next band).` : 'Do a Speaking mock or a Writing task to get your first band.'}{scored > 0 && scored < 4 ? ' It becomes a real overall once all 4 skills have a score.' : ''}</p>
           </div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -84,6 +88,32 @@ export default function IeltsHub() {
           <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
             {latest.slice(0, 4).map((h) => (
               <li key={h.id}><Link to={`/ielts/speaking?session=${h.id}`} className="flex items-center gap-3 py-2"><span className="w-9 font-bold text-blue-600 dark:text-blue-400">{fmtBand(h.eval.overall)}</span><span className="flex-1">{setById(h.setId)?.topic || h.setId} <span className="muted text-xs">· {MODE_LABEL[h.mode]} · {prettyDate(h.date)}</span></span></Link></li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="card space-y-3" data-testid="ielts-writing-card">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="h-section">✍️ Writing</h2>
+            <p className="muted text-sm">Timed Task 1 and Task 2 with a live word count, scored on Task Response, Coherence & Cohesion, Lexical Resource and Grammar, plus a higher-band rewrite of your own text.</p>
+          </div>
+          <div className="text-right">
+            <span className="text-3xl font-bold text-blue-600 dark:text-blue-400" data-testid="hub-writing-band">{fmtBand(bands.writing)}</span>
+            <p className="muted text-[11px]" data-testid="hub-writing-count">{state.ieltsWriting.length} session{state.ieltsWriting.length === 1 ? '' : 's'}</p>
+          </div>
+        </div>
+        {wslot && <p className="rounded-xl bg-blue-50 p-2 text-sm text-blue-800 dark:bg-blue-950/40 dark:text-blue-200">📅 In today's plan: {wslot.title}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Link to="/ielts/writing?task=task2" className="btn-primary !py-1.5 text-sm" data-testid="hub-writing-task2">✍️ Task 2 essay</Link>
+          <Link to={`/ielts/writing?task=${t1}`} className="btn-soft !py-1.5 text-sm" data-testid="hub-writing-task1">Task 1 · {t1 === 'task1_general' ? 'Letter' : 'Chart'}</Link>
+        </div>
+        {wTrend.length > 0 && <IeltsTrend points={wTrend} target={target} />}
+        {wLatest.length > 0 && (
+          <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+            {wLatest.slice(0, 4).map((h) => (
+              <li key={h.id}><Link to={`/ielts/writing?session=${h.id}`} className="flex items-center gap-3 py-2"><span className="w-9 font-bold text-blue-600 dark:text-blue-400">{fmtBand(h.eval.overall)}</span><span className="flex-1">{h.promptTitle} <span className="muted text-xs">· {WRITING_META[h.taskType].short} · {prettyDate(h.date)}</span></span></Link></li>
             ))}
           </ul>
         )}

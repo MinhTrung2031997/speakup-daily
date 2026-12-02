@@ -10,6 +10,7 @@ import SayItBetter from './pages/SayItBetter';
 import SpeedMeter from './pages/SpeedMeter';
 import IeltsHub from './pages/IeltsHub';
 import IeltsSpeaking from './pages/IeltsSpeaking';
+import IeltsWriting from './pages/IeltsWriting';
 import Replay from './pages/Replay';
 import History from './pages/History';
 import Progress from './pages/Progress';
@@ -33,6 +34,7 @@ export default function App() {
           <Route path="speed" element={<SpeedMeter />} />
           <Route path="ielts" element={<IeltsHub />} />
           <Route path="ielts/speaking" element={<IeltsSpeaking />} />
+          <Route path="ielts/writing" element={<IeltsWriting />} />
           <Route path="replay" element={<Replay />} />
           <Route path="history" element={<History />} />
           <Route path="progress" element={<Progress />} />

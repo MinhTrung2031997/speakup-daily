@@ -23,13 +23,16 @@ const base = (): AppState => ({ ...defaultState(), settings: { ...defaultState()
   s.phrases = Array.from({ length: 12 }, (_, i) => phrase(i, addDays(FRI, -1)));
   s.answerReviews = missingAnswerReviews(s);
   const p = buildPlan(s, FRI);
-  const kinds = p.items.map((i) => i.kind).join(',');
+  // IELTS items (Fri = Writing essay) are covered in test-ielts / test-writing; these checks are about the core plan.
+  const core = p.items.filter((i) => !i.kind.startsWith('ielts'));
+  const kinds = core.map((i) => i.kind).join(',');
   ok('normal day: question + reviews + extra', kinds === 'question,reviews,extra', kinds);
+  ok('Friday also has the IELTS Writing item', p.items.some((i) => i.kind === 'ielts-writing'));
   ok('reviews capped at 8', p.items[1].target === REVIEW_CAP, String(p.items[1].target));
   ok('not a light day', !p.light);
-  ok('left text says what is left', p.leftText === '1 question + 8 reviews + 1 drill', `${p.leftText}, ${p.leftMins} min`);
-  const total = p.items.reduce((a, i) => a + i.mins, 0);
-  ok('about 10-15 minutes when full', total >= 10 && total <= 17, `${total} min`);
+  ok('left text says what is left', p.leftText === '1 question + 8 reviews + 1 drill + 1 IELTS essay', `${p.leftText}, ${p.leftMins} min`);
+  const total = core.reduce((a, i) => a + i.mins, 0);
+  ok('core plan about 10-15 minutes when full', total >= 10 && total <= 17, `${total} min`);
 }
 // 2) light day after a missed day
 {
@@ -77,7 +80,10 @@ const base = (): AppState => ({ ...defaultState(), settings: { ...defaultState()
   s.quickfire = [{ id: uuid(81), date: FRI } as AppState['quickfire'][number]];
   s.partner = { sessions: [{ id: uuid(79), date: FRI, kind: 'scene', ref: 'x', title: 'x', voiceOnly: true, turns: [], feedback: {} as never, createdAt: 0, updatedAt: 0 }, { id: uuid(80), date: FRI, kind: 'discord', ref: 'x', title: 'x', voiceOnly: true, turns: [], feedback: {} as never, createdAt: 0, updatedAt: 0 }], stories: [] };
   p = refreshPlan(s, p, FRI);
-  ok('extra ticks -> plan complete', !!p.completedAt && p.leftText === '', p.leftText);
+  ok('extra ticks -> only the IELTS essay left', !p.completedAt && p.leftText === '1 IELTS essay', p.leftText);
+  s.ieltsWriting = [{ id: uuid(82), date: FRI } as AppState['ieltsWriting'][number]];
+  p = refreshPlan(s, p, FRI);
+  ok('extra + essay tick -> plan complete', !!p.completedAt && p.leftText === '', p.leftText);
   const same = refreshPlan(s, p, FRI);
   ok('refresh is stable (same object when nothing changed)', same === p);
   s.plans = [p];

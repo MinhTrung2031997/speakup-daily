@@ -5,8 +5,10 @@ import * as WH from './wordHunt';
 import { deepUpgradePrompt, suggestedAnswerBandPrompt, targetWordRange } from './upgrade';
 import { ieltsPart2PrepHintPrompt, ieltsPart3FollowUpPrompt, ieltsSpeakingEvalPrompt, type CueCard, type SpeakingTurn } from './ieltsSpeaking';
 import { promptBand, roundIelts } from './ielts';
+import { ieltsWritingEvalPrompt, ieltsWritingOutlinePrompt } from './ieltsWriting';
+import { countWords, findPrompt, promptText, WRITING_META } from './ieltsWritingKit';
 import type { UsageLevel } from './learnPrompts';
-import type { AnswerOptions, DeepUpgrade, IeltsBand, IeltsSpeakingEval, IeltsTargetBand, BuilderLength, BuilderLevel, BuilderPart, ChatFeedback, ChatMessage, Correction, ListenDrill, ListenLine, PhraseItem, Profile, PronunciationResult, PronWord, QuestionType, RetellResult, RetryResult, Upgrade } from './types';
+import type { AnswerOptions, DeepUpgrade, IeltsBand, IeltsSpeakingEval, IeltsTargetBand, IeltsWritingEval, IeltsWritingFixCategory, IeltsWritingOutline, IeltsWritingTask, BuilderLength, BuilderLevel, BuilderPart, ChatFeedback, ChatMessage, Correction, ListenDrill, ListenLine, PhraseItem, Profile, PronunciationResult, PronWord, QuestionType, RetellResult, RetryResult, Upgrade } from './types';
 
 const TONE = `You are "Coach Mia", a warm, encouraging English speaking coach for a Vietnamese learner (around B1–B2).
 The learner knows a lot of vocabulary but struggles to USE it naturally and logically when speaking.
@@ -999,6 +1001,57 @@ export async function ieltsEvaluate(cfg: GeminiConfig, p: { topic: string; turns
       question: str(w.question), original: str(w.original), upgraded: str(w.upgraded),
       changes: arr<Record<string, unknown>>(w.changes).map((x) => ({ from: str(x?.from), to: str(x?.to), why: str(x?.why) })).filter((x) => x.to).slice(0, 5),
     },
+    phrases: phraseList(r.phrases).slice(0, 5),
+    encouragement: str(r.encouragement),
+  };
+}
+
+// ---------- IELTS Writing (EL's ieltsWriting.ts prompts) ----------
+function writingPromptOf(promptId: string) {
+  const w = findPrompt(promptId);
+  if (!w) throw new Error('Unknown IELTS Writing prompt.');
+  return { w, meta: WRITING_META[w.task as IeltsWritingTask], text: promptText(w) };
+}
+
+/** Optional 5-minute planner: paragraph plan + 4 collocations (never the essay itself). */
+export async function ieltsWritingOutline(cfg: GeminiConfig, p: { promptId: string; targetBand: IeltsTargetBand; notes?: string }): Promise<IeltsWritingOutline> {
+  const { meta, text } = writingPromptOf(p.promptId);
+  const prompt = ieltsWritingOutlinePrompt({ taskNum: meta.taskNum, track: meta.track, promptText: text, ...(p.notes?.trim() ? { learnerNotes: p.notes.trim().slice(0, 1000) } : {}), targetBand: promptBand(p.targetBand) });
+  const r = await generateJSON<Record<string, unknown>>(cfg, 'ielts-writing-outline', TONE, [{ role: 'user', text: prompt }], 0.6);
+  const paragraphs = arr<Record<string, unknown>>(r.paragraphs)
+    .map((x) => ({ label: str(x?.label), goal: str(x?.goal), bullets: arr<unknown>(x?.bullets).map((b) => str(b)).filter(Boolean).slice(0, 5) }))
+    .filter((x) => x.label || x.bullets.length).slice(0, 5);
+  const vocab = arr<Record<string, unknown>>(r.vocab).map((x) => ({ phrase: str(x?.phrase), meaning: str(x?.meaning) })).filter((x) => x.phrase).slice(0, 4);
+  if (!paragraphs.length) throw new Error('The AI did not return an outline. Please try again.');
+  return { paragraphs, vocab };
+}
+
+const FIX_CATS: IeltsWritingFixCategory[] = ['task', 'cohesion', 'vocabulary', 'grammar'];
+/** Band report. The overall band is recomputed from the 4 criteria with the official rounding (roundIelts). */
+export async function ieltsWritingEvaluate(cfg: GeminiConfig, p: { promptId: string; essay: string; targetBand: IeltsTargetBand }): Promise<IeltsWritingEval> {
+  const { meta, text } = writingPromptOf(p.promptId);
+  const essay = p.essay.trim();
+  const prompt = ieltsWritingEvalPrompt({ taskNum: meta.taskNum, track: meta.track, promptText: text, essay: essay.slice(0, 12000), wordCount: countWords(essay), targetBand: promptBand(p.targetBand) });
+  const r = await generateJSON<Record<string, unknown>>(cfg, 'ielts-writing-eval', TONE, [{ role: 'user', text: prompt }], 0.4);
+  const c = (r.criteria || {}) as Record<string, unknown>;
+  const crit = (k: string) => {
+    const o = (c[k] || {}) as Record<string, unknown>;
+    const n = Number(o.band);
+    return { band: Number.isFinite(n) && n > 0 ? Math.min(9, Math.max(1, Math.round(n * 2) / 2)) : 0, note: str(o.note) };
+  };
+  const criteria = { taskResponse: crit('taskResponse'), coherence: crit('coherence'), vocabulary: crit('vocabulary'), grammar: crit('grammar') };
+  const scored = Object.values(criteria).map((x) => x.band).filter((b) => b > 0);
+  if (!scored.length) throw new Error('The AI did not return band scores. Please try again.');
+  return {
+    overall: roundIelts(scored.reduce((a, b) => a + b, 0) / scored.length),
+    targetBand: p.targetBand,
+    blocker: str(r.blocker),
+    wordCountNote: str(r.wordCountNote),
+    criteria,
+    inlineFixes: arr<Record<string, unknown>>(r.inlineFixes)
+      .map((x) => ({ original: str(x?.original), better: str(x?.better), category: (FIX_CATS.includes(x?.category as IeltsWritingFixCategory) ? x.category : 'grammar') as IeltsWritingFixCategory, why: str(x?.why) }))
+      .filter((x) => x.better && x.better !== x.original).slice(0, 6),
+    upgradedEssay: str(r.upgradedEssay).replace(/\r\n/g, '\n').trim(),
     phrases: phraseList(r.phrases).slice(0, 5),
     encouragement: str(r.encouragement),
   };

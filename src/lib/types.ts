@@ -301,6 +301,8 @@ export interface AppState {
   ieltsGoal?: IeltsGoal;
   /** IELTS Speaking mock sessions (ielts_speaking_sessions), oldest first. */
   ieltsSpeaking: IeltsSpeakingSession[];
+  /** IELTS Writing sessions (ielts_writing_sessions), oldest first. */
+  ieltsWriting: IeltsWritingSession[];
   sounds: SoundItem[];
   /** Saved mic recordings (recordings table + private bucket), oldest first. Kept permanently. */
   recordings: RecordingItem[];
@@ -602,7 +604,7 @@ export interface PartnerState {
 }
 
 // ---- Today's plan ----
-export type PlanItemKind = 'question' | 'reviews' | 'redo' | 'extra' | 'ielts';
+export type PlanItemKind = 'question' | 'reviews' | 'redo' | 'extra' | 'ielts' | 'ielts-writing';
 /** The rotating extra, picked from the weakest area in the last 7 days. */
 export type PlanExtra = 'speed' | 'voice' | 'listen' | 'scene' | 'discord' | 'say';
 export interface PlanItem {
@@ -691,5 +693,43 @@ export interface IeltsSpeakingSession {
   eval: IeltsSpeakingEval;
   /** Storage path of his Part 2 talk (recordings bucket), when recorded. */
   part2AudioPath?: string;
+  createdAt: number;
+}
+
+// ---------- IELTS track (module 2: Writing) ----------
+export type IeltsWritingTask = 'task1_academic' | 'task1_general' | 'task2';
+export type IeltsWritingFixCategory = 'task' | 'cohesion' | 'vocabulary' | 'grammar';
+export interface IeltsWritingOutline {
+  paragraphs: { label: string; goal: string; bullets: string[] }[];
+  vocab: { phrase: string; meaning: string }[];
+}
+export interface IeltsWritingEval {
+  /** Recomputed from the 4 criteria with the official rounding. */
+  overall: number;
+  targetBand: string;
+  blocker: string;
+  wordCountNote: string;
+  criteria: { taskResponse: BandScore; coherence: BandScore; vocabulary: BandScore; grammar: BandScore };
+  inlineFixes: { original: string; better: string; category: IeltsWritingFixCategory; why: string }[];
+  upgradedEssay: string;
+  phrases: PhraseItem[];
+  encouragement: string;
+}
+export interface IeltsWritingSession {
+  id: string;
+  date: string;
+  taskType: IeltsWritingTask;
+  promptId: string;
+  promptTitle: string;
+  targetBand: IeltsTargetBand;
+  essay: string;
+  wordCount: number;
+  /** Seconds spent writing (timer, pauses excluded). */
+  durationSec: number;
+  timed: boolean;
+  outline?: IeltsWritingOutline;
+  eval: IeltsWritingEval;
+  /** Set when this is a revised re-submit of an earlier session. */
+  revisionOf?: string;
   createdAt: number;
 }

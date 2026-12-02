@@ -830,6 +830,12 @@ export type Database = {
         Update: { user_id?: string; target_band?: string; track?: string; updated_at?: string }
         Relationships: []
       }
+      ielts_writing_sessions: {
+        Row: { id: string; user_id: string; session_date: string; task_type: string; prompt_id: string; prompt_title: string; target_band: string; essay_text: string; word_count: number; duration_sec: number; timed: boolean; overall_band: number | null; criteria: Json; eval: Json; outline: Json | null; revision_of: string | null; created_at: string }
+        Insert: { id?: string; user_id?: string; session_date: string; task_type: string; prompt_id: string; prompt_title?: string; target_band: string; essay_text?: string; word_count?: number; duration_sec?: number; timed?: boolean; overall_band?: number | null; criteria?: Json; eval?: Json; outline?: Json | null; revision_of?: string | null; created_at?: string }
+        Update: { id?: string; user_id?: string; session_date?: string; task_type?: string; prompt_id?: string; prompt_title?: string; target_band?: string; essay_text?: string; word_count?: number; duration_sec?: number; timed?: boolean; overall_band?: number | null; criteria?: Json; eval?: Json; outline?: Json | null; revision_of?: string | null; created_at?: string }
+        Relationships: []
+      }
       ielts_speaking_sessions: {
         Row: { id: string; user_id: string; session_date: string; set_id: string; mode: string; target_band: string; turns: Json; prep_notes: string; prep_hint: Json | null; eval: Json; overall: number | null; fluency: number | null; vocabulary: number | null; grammar: number | null; pronunciation: number | null; part2_audio_path: string | null; created_at: string }
         Insert: { id?: string; user_id?: string; session_date: string; set_id: string; mode: string; target_band: string; turns?: Json; prep_notes?: string; prep_hint?: Json | null; eval?: Json; overall?: number | null; fluency?: number | null; vocabulary?: number | null; grammar?: number | null; pronunciation?: number | null; part2_audio_path?: string | null; created_at?: string }
