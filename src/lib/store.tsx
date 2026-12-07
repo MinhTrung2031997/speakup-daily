@@ -4,9 +4,12 @@ import type { AudioClip } from './audio';
 import { addDays, todayStr, uid } from './date';
 import { MASTERED_STAGE, initialDue, scheduleLevel } from './srs';
 import { cleanPhrase } from './diff';
+import { normalizeTargets, removeSessions, restoreSessions, type DeleteTarget } from './deleteSessions';
+import { untickAfterDelete } from './plan';
+import { showToast } from '../components/Toast';
 import { setDemoMode } from './gemini';
 import { supabase } from './supabase';
-import { DEFAULT_PROFILE, PRESET_TOPICS, importLegacy, loadState, resetAll, saveShadowAttempt, saveShadowPronunciation, syncChanges, uploadRecording, setRecordingStarred, deleteRecordingItem, type ImportSummary, type RecordingMeta } from './db';
+import { DEFAULT_PROFILE, PRESET_TOPICS, importLegacy, loadState, resetAll, saveShadowAttempt, saveShadowPronunciation, syncChanges, uploadRecording, setRecordingStarred, deleteRecordingItem, deleteSessionsRemote, retryPendingAudioDeletes, type ImportSummary, type RecordingMeta } from './db';
 
 export { PRESET_TOPICS };
 
@@ -119,6 +122,12 @@ interface Store {
   saveRecordings: (clips: AudioClip[], meta: RecordingMeta) => Promise<number>;
   toggleStar: (id: string) => void;
   removeRecording: (id: string) => Promise<void>;
+  /**
+   * Delete sessions permanently (optimistic): they vanish at once, the database + recording files are
+   * cleaned up in the background, and everything comes back with an error toast if the delete fails.
+   * Resolves true when the rows are gone.
+   */
+  deleteSessions: (targets: DeleteTarget[], label?: string) => Promise<boolean>;
   /** Add / bump problem words in "Sounds to fix". Returns how many were new. */
   addSounds: (words: PronWord[]) => number;
   /** Copy a backup / old browser data into the database, then reload. */
@@ -153,6 +162,7 @@ export function StoreProvider({ userId, email, children }: { userId: string; ema
       baseRef.current = s;
       stateRef.current = s;
       setState(s);
+      void retryPendingAudioDeletes(userId).catch(() => undefined);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : String(e));
     }
@@ -311,6 +321,26 @@ export function StoreProvider({ userId, email, children }: { userId: string; ema
     update((s) => ({ ...s, recordings: s.recordings.filter((r) => r.id !== id) }));
   }, [update]);
 
+  const deleteSessions = useCallback(async (raw: DeleteTarget[], label = 'Deleted') => {
+    const targets = normalizeTargets(raw);
+    const before = stateRef.current;
+    if (!targets.length || !before) return true;
+    // Same removal on the state and on the "already saved" base, so the save loop doesn't send it again.
+    update((s) => untickAfterDelete(removeSessions(s, targets), todayStr()));
+    if (baseRef.current) baseRef.current = removeSessions(baseRef.current, targets);
+    try {
+      const r = await deleteSessionsRemote(userId, targets);
+      showToast(r.audioPending ? `${label}. ${r.audioPending} audio file${r.audioPending === 1 ? '' : 's'} will be cleaned up next time.` : label, 'success');
+      return true;
+    } catch (e) {
+      console.error(e);
+      // Put everything back. If the base had it removed, the save loop simply re-saves the same rows.
+      update((s) => restoreSessions(s, before));
+      showToast(`Couldn't delete (${e instanceof Error ? e.message : String(e)}). Nothing was removed.`, 'error');
+      return false;
+    }
+  }, [userId, update]);
+
   const saveShadowPron = useCallback((id: string, p: PronunciationResult) => {
     update((s) => ({ ...s, shadowPron: [...s.shadowPron.filter((x) => x.id !== id), { id, score: p.score, createdAt: p.createdAt }] }));
     (async () => {
@@ -383,8 +413,8 @@ export function StoreProvider({ userId, email, children }: { userId: string; ema
   }, [flush]);
 
   const value = useMemo(
-    () => (state ? { state, userId, email, update, addSpeaking, logActivity, addPhrases, reviewPhrase, saveShadow, saveShadowPron, saveRecordings, toggleStar, removeRecording, addSounds, importData, dismissBrowserImport, legacy, resetData, reload: load, signOut, saving, saveError } : null),
-    [state, userId, email, update, addSpeaking, logActivity, addPhrases, reviewPhrase, saveShadow, saveShadowPron, saveRecordings, toggleStar, removeRecording, addSounds, importData, dismissBrowserImport, legacy, resetData, load, signOut, saving, saveError],
+    () => (state ? { state, userId, email, update, addSpeaking, logActivity, addPhrases, reviewPhrase, saveShadow, saveShadowPron, saveRecordings, toggleStar, removeRecording, deleteSessions, addSounds, importData, dismissBrowserImport, legacy, resetData, reload: load, signOut, saving, saveError } : null),
+    [state, userId, email, update, addSpeaking, logActivity, addPhrases, reviewPhrase, saveShadow, saveShadowPron, saveRecordings, toggleStar, removeRecording, deleteSessions, addSounds, importData, dismissBrowserImport, legacy, resetData, load, signOut, saving, saveError],
   );
 
   if (!value) {

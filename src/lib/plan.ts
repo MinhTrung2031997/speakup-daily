@@ -209,6 +209,30 @@ function extraDone(s: AppState, extra: PlanExtra | undefined, d: string): boolea
   }
 }
 
+/** Is a non-review plan step backed by a saved session on that date? */
+function sessionDoneOn(s: AppState, i: PlanItem, d: string): boolean {
+  return i.kind === 'question' ? questionDoneOn(s, d)
+    : i.kind === 'redo' ? (s.answerReviews || []).some((r) => r.answerId === i.answerId && r.lastReviewedOn === d)
+    : i.kind === 'ielts' ? ieltsDoneOn(s, d)
+    : i.kind === 'ielts-writing' ? ieltsWritingDoneOn(s, d)
+    : i.kind === 'ielts-reading' ? ieltsReadingDoneOn(s, d)
+    : i.kind === 'ielts-listening' ? ieltsListeningDoneOn(s, d)
+    : extraDone(s, i.extra, d);
+}
+
+/**
+ * After a permanent delete: today's plan unticks the steps whose session is gone (so Today and the
+ * reminders see "not done" again). Phrase reviews and past days are left exactly as they were.
+ */
+export function untickAfterDelete(s: AppState, today = todayStr()): AppState {
+  const p = (s.plans || []).find((x) => x.date === today);
+  if (!p) return s;
+  const items = p.items.map((i) => (i.done && i.kind !== 'reviews' && !sessionDoneOn(s, i, today) ? { ...i, done: false, doneAt: undefined } : i));
+  if (items.every((x, k) => x === p.items[k])) return s;
+  const next = refreshPlan(s, { ...p, items, completedAt: undefined }, today);
+  return { ...s, plans: (s.plans || []).map((x) => (x.date === today ? next : x)) };
+}
+
 /** Re-derive done flags + summary. Returns the same object when nothing changed (so the sync diff stays quiet). */
 export function refreshPlan(s: AppState, p: DailyPlan, today = p.date): DailyPlan {
   const questionDone = questionDoneOn(s, p.date);
@@ -219,14 +243,7 @@ export function refreshPlan(s: AppState, p: DailyPlan, today = p.date): DailyPla
   const reviewsDone = reviewsLeft === 0;
   const now = Date.now();
   const items = p.items.map((i) => {
-    const done = i.kind === 'question' ? questionDone
-      : i.kind === 'reviews' ? reviewsDone
-      : i.kind === 'redo' ? (s.answerReviews || []).some((r) => r.answerId === i.answerId && r.lastReviewedOn === p.date)
-      : i.kind === 'ielts' ? ieltsDoneOn(s, p.date)
-      : i.kind === 'ielts-writing' ? ieltsWritingDoneOn(s, p.date)
-      : i.kind === 'ielts-reading' ? ieltsReadingDoneOn(s, p.date)
-      : i.kind === 'ielts-listening' ? ieltsListeningDoneOn(s, p.date)
-      : extraDone(s, i.extra, p.date);
+    const done = i.kind === 'question' ? questionDone : i.kind === 'reviews' ? reviewsDone : sessionDoneOn(s, i, p.date);
     const keep = i.done || done; // once ticked, stays ticked
     return keep === i.done ? i : { ...i, done: keep, doneAt: keep ? now : undefined };
   });

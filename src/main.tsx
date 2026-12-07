@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import ConfirmHost from './components/ConfirmDialog';
+import ToastHost from './components/Toast';
 import { AuthGate } from './lib/auth';
 import './index.css';
 
@@ -11,6 +12,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <App />
     </AuthGate>
     <ConfirmHost />
+    <ToastHost />
   </React.StrictMode>,
 );
 

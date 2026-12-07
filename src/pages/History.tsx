@@ -17,13 +17,18 @@ import { Empty, PageTitle } from '../components/ui';
 import { FeedbackCard } from './Chat';
 import { ListenBadges, RetellCard } from './Listen';
 import Icon from '../components/Icon';
+import { SelectBar, SelectBox, TrashButton, useSelection, useSessionDelete, type Selection } from '../components/SessionDelete';
+import { dailyDeleteSummary, dailyDeleteTargets, plural, type DailyDeleteMode, type DeleteTarget } from '../lib/deleteSessions';
+import type { ChatSession, ListenSession, PartnerSession } from '../lib/types';
 
 export default function History() {
   const { state } = useStore();
   const [params, setParams] = useSearchParams();
   const urlTab = params.get('tab');
   const [tab, setTabState] = useState<'daily' | 'answers' | 'chats' | 'listening'>(urlTab === 'daily' || urlTab === 'chats' || urlTab === 'listening' ? urlTab : 'answers');
-  const setTab = (t: typeof tab) => { setTabState(t); setParams(t === 'answers' ? {} : { tab: t }, { replace: true }); };
+  const sel = useSelection();
+  const del = useSessionDelete();
+  const setTab = (t: typeof tab) => { sel.stop(); setTabState(t); setParams(t === 'answers' ? {} : { tab: t }, { replace: true }); };
   const [dailyFilter, setDailyFilter] = useState<'all' | 'answered' | 'suggested' | 'starred'>('all');
   const [dailyShown, setDailyShown] = useState(10);
   const [query, setQuery] = useState('');
@@ -44,12 +49,17 @@ export default function History() {
       .filter((e) => match(qTopic.get(e.questionId), e.topicName) && (!date || e.date === date) && (!q || [e.question, e.answer, e.upgrade?.natural || ''].some((t) => t.toLowerCase().includes(q))));
   }, [state.entries, query, topic, date]);
 
+  // Chats tab: daily conversation practice + voice-partner role-plays / Discord groups.
   const chats = useMemo(() => {
     const q = query.toLowerCase();
-    return [...state.chats]
-      .sort((a, b) => b.createdAt - a.createdAt)
-      .filter((c) => c.messages.length > 1 && match(undefined, c.topicName) && (!date || c.date === date) && (!q || c.messages.some((m) => m.text.toLowerCase().includes(q))));
-  }, [state.chats, query, topic, date]);
+    const daily: ChatItem[] = state.chats
+      .filter((c) => c.messages.length > 1 && match(undefined, c.topicName) && (!date || c.date === date) && (!q || c.messages.some((m) => m.text.toLowerCase().includes(q))))
+      .map((c) => ({ kind: 'chat', id: c.id, createdAt: c.createdAt, c }));
+    const partner: ChatItem[] = topic ? [] : (state.partner?.sessions || [])
+      .filter((x) => x.turns.some((t) => t.role === 'user') && (!date || x.date === date) && (!q || [x.title, ...x.turns.map((t) => t.text)].some((t) => t.toLowerCase().includes(q))))
+      .map((x) => ({ kind: 'partner', id: x.id, createdAt: x.createdAt, p: x }));
+    return [...daily, ...partner].sort((a, b) => b.createdAt - a.createdAt);
+  }, [state.chats, state.partner, query, topic, date]);
 
   const listens = useMemo(() => {
     const q = query.toLowerCase();
@@ -88,7 +98,75 @@ export default function History() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, state.questions, state.entries, state.chats, state.listens, state.topics, qTopic]);
 
-  const unanswered = state.questions.filter((qq) => !state.entries.some((e) => e.questionId === qq.id)).length;
+  const unanswered = state.questions.filter((qq) => !qq.hidden && !state.entries.some((e) => e.questionId === qq.id)).length;
+
+  // ---- delete (single + bulk) ----
+  const recCount = (targets: DeleteTarget[]) => {
+    const owners = new Set(targets.filter((t) => t.kind === 'answer').flatMap((t) => t.ids));
+    const qs = new Set(targets.filter((t) => t.kind === 'question').flatMap((t) => t.ids));
+    const ls = new Set(targets.filter((t) => t.kind === 'listen').flatMap((t) => t.ids));
+    return state.recordings.filter((r) => (r.answerId && owners.has(r.answerId)) || (r.questionId && qs.has(r.questionId)) || (r.listeningId && ls.has(r.listeningId))).length;
+  };
+  const deleteDays = (rows: { q: DailyQuestion; answers: Entry[] }[]) => {
+    const many = rows.length > 1;
+    const withAnswers = rows.filter((r) => r.answers.length);
+    const targetsFor = (mode: string) => rows.flatMap((r) => dailyDeleteTargets(r.q, r.answers, mode === 'answers' ? 'answers' : 'day'));
+    const answers = rows.flatMap((r) => r.answers);
+    const versions = rows.reduce((n, r) => n + (r.q.suggestions?.length || 0), 0);
+    const choices = withAnswers.length
+      ? [
+        { id: 'answers', label: many ? 'Delete my answers' : 'Delete my answer', detail: 'Keeps the question and its suggested answers.' },
+        { id: 'day', label: many ? 'Delete these whole days' : 'Delete this whole day', detail: 'Also removes the suggested answers and hides the question.' },
+      ]
+      : [{ id: 'day', label: many ? 'Delete these whole days' : 'Delete this whole day', detail: 'Removes the suggested answers and hides the question.' }];
+    return del({
+      title: many ? `Delete ${plural(rows.length, 'day')} permanently?` : 'Delete permanently?',
+      what: many ? `${plural(rows.length, 'daily question')} selected.` : `“${rows[0].q.question.slice(0, 90)}${rows[0].q.question.length > 90 ? '…' : ''}”`,
+      choices, many,
+      detail: (c) => dailyDeleteSummary(c === 'answers' ? withAnswers.flatMap((r) => r.answers) : answers, versions, recCount(targetsFor(c)), c as DailyDeleteMode),
+      targets: targetsFor,
+      done: many ? `${plural(rows.length, 'day')} deleted` : 'Deleted',
+    });
+  };
+  const deleteAnswers = (list: Entry[]) => {
+    const t: DeleteTarget[] = [{ kind: 'answer', ids: list.map((e) => e.id) }];
+    const n = recCount(t);
+    const many = list.length > 1;
+    return del({
+      title: many ? `Delete ${plural(list.length, 'answer')} permanently?` : 'Delete this answer permanently?',
+      what: `Removes ${many ? 'these answers' : 'your answer'} with ${many ? 'their' : 'its'} upgrades, feedback and review schedule${n ? `, plus ${plural(n, 'recording')}` : ''}.`,
+      targets: t, many, done: many ? `${plural(list.length, 'answer')} deleted` : 'Answer deleted',
+    });
+  };
+  const deleteChats = (list: ChatItem[]) => {
+    const many = list.length > 1;
+    return del({
+      title: many ? `Delete ${plural(list.length, 'chat')} permanently?` : 'Delete this chat permanently?',
+      what: `Removes ${many ? 'these conversations' : 'the conversation'} and ${many ? 'their' : 'its'} feedback.`,
+      targets: [{ kind: 'chat', ids: list.filter((x) => x.kind === 'chat').map((x) => x.id) }, { kind: 'partner', ids: list.filter((x) => x.kind === 'partner').map((x) => x.id) }],
+      many, done: many ? `${plural(list.length, 'chat')} deleted` : 'Chat deleted',
+    });
+  };
+  const deleteListens = (list: ListenSession[]) => {
+    const t: DeleteTarget[] = [{ kind: 'listen', ids: list.map((l) => l.id) }];
+    const n = recCount(t);
+    const many = list.length > 1;
+    return del({
+      title: many ? `Delete ${plural(list.length, 'drill')} permanently?` : 'Delete this drill permanently?',
+      what: `Removes ${many ? 'these listening drills' : 'the listening drill'} with ${many ? 'their' : 'its'} answers, dictation and retell${n ? `, plus ${plural(n, 'recording')}` : ''}.`,
+      targets: t, many, done: many ? `${plural(list.length, 'drill')} deleted` : 'Drill deleted',
+    });
+  };
+  const shownDaily = daily.slice(0, dailyShown);
+  const visibleIds = tab === 'daily' ? shownDaily.map((d) => d.q.id) : tab === 'answers' ? entries.map((e) => e.id) : tab === 'chats' ? chats.map((c) => c.id) : listens.map((l) => l.id);
+  const bulkDelete = async (ids: string[]) => {
+    const pick = new Set(ids);
+    const ok = tab === 'daily' ? await deleteDays(daily.filter((d) => pick.has(d.q.id)))
+      : tab === 'answers' ? await deleteAnswers(entries.filter((e) => pick.has(e.id)))
+      : tab === 'chats' ? await deleteChats(chats.filter((c) => pick.has(c.id)))
+      : await deleteListens(listens.filter((l) => pick.has(l.id)));
+    if (ok) sel.stop();
+  };
 
   return (
     <div className="space-y-4">
@@ -115,6 +193,8 @@ export default function History() {
         <input type="date" className="input sm:!w-44" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Filter by date" />
       </div>
 
+      <SelectBar sel={sel} visibleIds={visibleIds} onDelete={(ids) => void bulkDelete(ids)} noun={tab === 'daily' ? 'day' : tab === 'answers' ? 'answer' : tab === 'chats' ? 'chat' : 'drill'} />
+
       {tab === 'daily' ? (
         <div className="space-y-2">
           <Link to="/replay" className="flex items-center justify-between rounded-xl bg-violet-50 px-3 py-2 text-sm font-medium text-violet-800 dark:bg-violet-400/10 dark:text-violet-200" data-testid="history-replay">🔁 Replay a random old question <span aria-hidden>→</span></Link>
@@ -127,7 +207,8 @@ export default function History() {
           {dailyFilter === 'all' && <CompareRecordings recs={state.recordings} />}
           {daily.length ? (
             <>
-              {daily.slice(0, dailyShown).map(({ q: dq, answers }) => <DailyRow key={dq.id} q={dq} answers={answers} open={open === dq.id} onToggle={() => setOpen(open === dq.id ? null : dq.id)} />)}
+              {shownDaily.map(({ q: dq, answers }) => <DailyRow key={dq.id} q={dq} answers={answers} open={open === dq.id} sel={sel}
+                onToggle={() => (sel.on ? sel.toggle(dq.id) : setOpen(open === dq.id ? null : dq.id))} onDelete={() => void deleteDays([{ q: dq, answers }])} />)}
               {daily.length > dailyShown && <button className="btn-soft w-full justify-center" onClick={() => setDailyShown((n) => n + 10)}>Show more ({daily.length - dailyShown} left)</button>}
             </>
           ) : (
@@ -138,11 +219,15 @@ export default function History() {
         listens.length ? (
           <div className="space-y-2">
             {listens.map((l) => (
-              <details key={l.id} className="card !p-0">
-                <summary className="cursor-pointer list-none p-4">
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500"><span>{prettyDate(l.date)}</span><span>{l.topic}</span></div>
-                  <p className="mt-1 font-medium">🎧 {l.drill.title}</p>
-                  <div className="mt-1 flex items-center justify-between gap-2"><span className="muted text-xs">{l.accent} · {l.speed}x · {l.level}</span><ListenBadges s={l} /></div>
+              <details key={l.id} className="card !p-0" data-session={l.id} data-testid="history-card" open={sel.on ? false : undefined}>
+                <summary className="flex cursor-pointer list-none items-start gap-2 p-4" onClick={(e) => { if (sel.on) { e.preventDefault(); sel.toggle(l.id); } }}>
+                  {sel.on && <SelectBox checked={sel.ids.has(l.id)} onChange={() => sel.toggle(l.id)} label={`Select ${l.drill.title}`} />}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-500"><span>{prettyDate(l.date)}</span><span className="truncate">{l.topic}</span></div>
+                    <p className="mt-1 font-medium">🎧 {l.drill.title}</p>
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-2"><span className="muted text-xs">{l.accent} · {l.speed}x · {l.level}</span><ListenBadges s={l} /></div>
+                  </div>
+                  {!sel.on && <TrashButton onClick={() => void deleteListens([l])} label="Delete this drill" className="-mr-2 -mt-2" />}
                 </summary>
                 <div className="space-y-2 border-t border-slate-200 p-4 text-sm dark:border-slate-800">
                   {l.drill.lines.map((x, i) => <p key={i}><b className={x.speaker === 'Sam' ? 'text-violet-600 dark:text-violet-300' : 'text-amber-600 dark:text-amber-300'}>{x.speaker}:</b> {x.text}</p>)}
@@ -158,29 +243,14 @@ export default function History() {
       ) : tab === 'answers' ? (
         entries.length ? (
           <div className="space-y-2">
-            {entries.map((e) => <EntryRow key={e.id} e={e} open={open === e.id} onToggle={() => setOpen(open === e.id ? null : e.id)} />)}
+            {entries.map((e) => <EntryRow key={e.id} e={e} open={open === e.id} sel={sel} onToggle={() => (sel.on ? sel.toggle(e.id) : setOpen(open === e.id ? null : e.id))} onDelete={() => void deleteAnswers([e])} />)}
           </div>
         ) : (
           <Empty icon="🗂️" title={state.entries.length ? 'No answers match your search' : 'No answers yet'} text="Your answers and upgrades will appear here." />
         )
       ) : chats.length ? (
         <div className="space-y-2">
-          {chats.map((c) => (
-            <details key={c.id} className="card !p-0">
-              <summary className="cursor-pointer list-none p-4">
-                <div className="flex items-center justify-between gap-2 text-xs text-slate-500"><span>{prettyDate(c.date)}</span><span>{c.topicName}</span></div>
-                <p className="mt-1 font-medium">{c.question}</p>
-                <p className="muted text-xs">{c.messages.filter((m) => m.role === 'user').length} messages from you{c.feedback ? ' · feedback ✓' : ''}</p>
-              </summary>
-              <div className="space-y-2 border-t border-slate-200 p-4 dark:border-slate-800">
-                <AskAloudButton id={`chat:${c.id}`} question={c.question} auto={false} />
-                {c.messages.map((m, i) => (
-                  <p key={i} className="text-sm"><b className={m.role === 'user' ? 'text-blue-600 dark:text-blue-300' : 'text-slate-500'}>{m.role === 'user' ? 'You' : 'Partner'}:</b> {m.text}</p>
-                ))}
-                {c.feedback && <FeedbackCard session={c} />}
-              </div>
-            </details>
-          ))}
+          {chats.map((it) => <ChatRow key={it.id} it={it} sel={sel} onDelete={() => void deleteChats([it])} />)}
         </div>
       ) : (
         <Empty icon="💬" title="No chats yet" text="Your conversation practice will appear here." />
@@ -189,9 +259,53 @@ export default function History() {
   );
 }
 
-function EntryRow({ e, open, onToggle }: { e: Entry; open: boolean; onToggle: () => void }) {
+type ChatItem = { kind: 'chat'; id: string; createdAt: number; c: ChatSession } | { kind: 'partner'; id: string; createdAt: number; p: PartnerSession };
+
+function ChatRow({ it, sel, onDelete }: { it: ChatItem; sel: Selection; onDelete: () => void }) {
+  const date = it.kind === 'chat' ? it.c.date : it.p.date;
+  const label = it.kind === 'chat' ? it.c.topicName : it.p.kind === 'discord' ? '🎮 Discord group' : '🎭 Role-play';
+  const title = it.kind === 'chat' ? it.c.question : it.p.title;
+  const sub = it.kind === 'chat'
+    ? `${it.c.messages.filter((m) => m.role === 'user').length} messages from you${it.c.feedback ? ' · feedback ✓' : ''}`
+    : `${it.p.turns.filter((t) => t.role === 'user').length} turns from you${it.p.voiceOnly ? ' · 🎧 voice-only' : ''}${it.p.feedback ? ` · ${it.p.feedback.score}/10` : ''}`;
   return (
-    <div className="card !p-0">
+    <details className="card !p-0" data-session={it.id} data-kind={it.kind} data-testid="history-card" open={sel.on ? false : undefined}>
+      <summary className="flex cursor-pointer list-none items-start gap-2 p-4" onClick={(e) => { if (sel.on) { e.preventDefault(); sel.toggle(it.id); } }}>
+        {sel.on && <SelectBox checked={sel.ids.has(it.id)} onChange={() => sel.toggle(it.id)} label={`Select ${title}`} />}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2 text-xs text-slate-500"><span>{prettyDate(date)}</span><span className="truncate">{label}</span></div>
+          <p className="mt-1 break-words font-medium">{title}</p>
+          <p className="muted text-xs">{sub}</p>
+        </div>
+        {!sel.on && <TrashButton onClick={onDelete} label="Delete this chat" className="-mr-2 -mt-2" />}
+      </summary>
+      <div className="space-y-2 border-t border-slate-200 p-4 dark:border-slate-800">
+        {it.kind === 'chat' ? (
+          <>
+            <AskAloudButton id={`chat:${it.c.id}`} question={it.c.question} auto={false} />
+            {it.c.messages.map((m, i) => (
+              <p key={i} className="text-sm"><b className={m.role === 'user' ? 'text-blue-600 dark:text-blue-300' : 'text-slate-500'}>{m.role === 'user' ? 'You' : 'Partner'}:</b> {m.text}</p>
+            ))}
+            {it.c.feedback && <FeedbackCard session={it.c} />}
+          </>
+        ) : (
+          <>
+            {it.p.turns.filter((t) => !t.nudge).map((t, i) => (
+              <p key={i} className="text-sm"><b className={t.role === 'user' ? 'text-blue-600 dark:text-blue-300' : 'text-slate-500'}>{t.role === 'user' ? 'You' : t.speaker || 'Partner'}:</b> {t.text}</p>
+            ))}
+            {it.p.feedback?.nextTimeTry && <p className="text-sm">👉 <b>Next time:</b> {it.p.feedback.nextTimeTry}</p>}
+          </>
+        )}
+      </div>
+    </details>
+  );
+}
+
+function EntryRow({ e, open, onToggle, sel, onDelete }: { e: Entry; open: boolean; onToggle: () => void; sel: Selection; onDelete: () => void }) {
+  return (
+    <div className="card flex !p-0" data-session={e.id} data-testid="history-card">
+      {sel.on && <div className="pl-4 pt-4"><SelectBox checked={sel.ids.has(e.id)} onChange={() => sel.toggle(e.id)} label={`Select ${e.question}`} /></div>}
+      <div className="min-w-0 flex-1">
       <button onClick={onToggle} className="w-full p-4 text-left">
         <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
           <span>{prettyDate(e.date)}</span>
@@ -205,11 +319,13 @@ function EntryRow({ e, open, onToggle }: { e: Entry; open: boolean; onToggle: ()
         <p className="mt-1 font-medium text-slate-900 dark:text-white">{e.question}</p>
         <p className="mt-1 line-clamp-2 text-sm text-slate-500 dark:text-slate-400">{e.answer || (e.builder ? 'Model answer built. Not tried yet.' : '')}</p>
       </button>
-      {open && (
+      {open && !sel.on && (
         <div className="border-t border-slate-200 p-3 dark:border-slate-800 sm:p-4">
           <EntryDetail e={e} />
         </div>
       )}
+      </div>
+      {!sel.on && <div className="pr-2 pt-2"><TrashButton onClick={onDelete} label="Delete this answer" /></div>}
     </div>
   );
 }
@@ -248,7 +364,7 @@ function EntryDetail({ e, showRecordings = true }: { e: Entry; showRecordings?: 
 const fluencyLine = (e: Entry) => [e.fluency ? `${e.fluency.wpm} wpm` : '', e.fluency ? `${e.fluency.fillers} fillers` : '', e.pronunciation ? `pron. ${e.pronunciation.score}` : '', e.retry ? `retry ${e.retry.score}` : ''].filter(Boolean).join(' · ');
 
 /** A daily question with his answer(s) and the suggested answer versions. */
-function DailyRow({ q, answers, open, onToggle }: { q: DailyQuestion; answers: Entry[]; open: boolean; onToggle: () => void }) {
+function DailyRow({ q, answers, open, onToggle, sel, onDelete }: { q: DailyQuestion; answers: Entry[]; open: boolean; onToggle: () => void; sel: Selection; onDelete: () => void }) {
   const { state } = useStore();
   const ids = new Set(answers.map((e) => e.id));
   const recordings = state.recordings.filter((r) => r.answerId && ids.has(r.answerId));
@@ -256,8 +372,10 @@ function DailyRow({ q, answers, open, onToggle }: { q: DailyQuestion; answers: E
   const last = answers[answers.length - 1];
   const reused = last ? reusedPhrases(versions, last.answer) : [];
   return (
-    <div className="card !p-0" data-daily={q.id}>
-      <button onClick={onToggle} className="w-full p-4 text-left" aria-expanded={open}>
+    <div className="card !p-0" data-daily={q.id} data-session={q.id} data-testid="history-card">
+      <div className="flex">
+      {sel.on && <div className="pl-4 pt-4"><SelectBox checked={sel.ids.has(q.id)} onChange={() => sel.toggle(q.id)} label={`Select ${q.question}`} /></div>}
+      <button onClick={onToggle} className="min-w-0 flex-1 p-4 text-left" aria-expanded={open}>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>{prettyDate(q.date)}</span>
           <span className="flex flex-wrap items-center gap-1.5">
@@ -271,7 +389,9 @@ function DailyRow({ q, answers, open, onToggle }: { q: DailyQuestion; answers: E
         <p className="mt-1 line-clamp-2 text-sm text-slate-500 dark:text-slate-400">{last ? `You: ${last.answer}` : `Suggested: ${versions[versions.length - 1]?.answer || ''}`}</p>
         {last && fluencyLine(last) && <p className="mt-1 text-xs text-slate-400">{fluencyLine(last)}</p>}
       </button>
-      {open && (
+      {!sel.on && <div className="pr-2 pt-2"><TrashButton onClick={onDelete} label="Delete this day" /></div>}
+      </div>
+      {open && !sel.on && (
         <div className="space-y-4 border-t border-slate-200 p-3 dark:border-slate-800 sm:p-4">
           <AskAloudButton id={`history:${q.id}`} question={q.question} auto={false} />
           <div>

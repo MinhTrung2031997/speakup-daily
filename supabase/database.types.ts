@@ -214,6 +214,7 @@ export type Database = {
           updated_at: string
           user_id: string
           seed: string | null
+          hidden: boolean
         }
         Insert: {
           client_id?: string | null
@@ -228,6 +229,7 @@ export type Database = {
           updated_at?: string
           user_id?: string
           seed?: string | null
+          hidden?: boolean
         }
         Update: {
           client_id?: string | null
@@ -242,6 +244,7 @@ export type Database = {
           updated_at?: string
           user_id?: string
           seed?: string | null
+          hidden?: boolean
         }
         Relationships: [
           {
@@ -919,7 +922,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      delete_my_sessions: {
+        Args: { p_targets: Json }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never

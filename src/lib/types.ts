@@ -48,6 +48,8 @@ export interface DailyQuestion {
   suggestions?: SuggestedAnswer[];
   /** The catalogue seed question this was based on (so seeds don't repeat). */
   seed?: string;
+  /** "Delete this whole day": kept (so Today / the plan don't break) but hidden from History and Replay. */
+  hidden?: boolean;
   createdAt: number;
 }
 

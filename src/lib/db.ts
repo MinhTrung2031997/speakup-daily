@@ -630,6 +630,8 @@ export async function loadState(userId: string): Promise<AppState> {
   const writingRows = await fetchAll<WritingRowIn>('ielts_writing_sessions', 'id,session_date,task_type,prompt_id,prompt_title,target_band,essay_text,word_count,duration_sec,timed,eval,outline,revision_of,created_at', 'created_at').catch(() => []);
   const readingRows = await fetchAll<ReadingRowIn>('ielts_reading_sessions', 'id,session_date,track,passage_id,passage_title,timed,duration_sec,correct_count,total_count,estimated_band,answers,explains,created_at', 'created_at').catch(() => []);
   const listeningRows = await fetchAll<ListeningRowIn>('ielts_listening_sessions', 'id,session_date,section,set_id,set_title,mode,duration_sec,correct_count,total_count,estimated_band,answers,explains,created_at', 'created_at').catch(() => []);
+  // "Delete this whole day" hides a question (column added Dec 7; older databases simply have none).
+  const hiddenQ = new Set(((await supabase.from('daily_questions').select('id').eq('hidden', true).then((r) => r.data, () => null)) || []).map((r) => r.id));
   const goalRow = await supabase.from('ielts_goals').select('target_band,track,updated_at').maybeSingle().then((r) => r.data, () => null);
   const quickfireRows = await fetchAll<QuickfireRowIn>('quickfire_rounds', 'id,round_date,level,start_limit,avg_start,fillers_per_min,longest_pause,misses,answers,best_index,worst_index,filler_source,created_at', 'created_at').catch(() => []);
   const sayRows = await fetchAll<SayRowIn>('say_sessions', 'id,session_date,input,input_lang,result,picked,shadowed,grade,created_at', 'created_at').catch(() => []);
@@ -701,7 +703,7 @@ export async function loadState(userId: string): Promise<AppState> {
     },
     questions: questions.map((q) => ({
       id: q.id, date: q.question_date, topicId: (q.topic_id && topicSlugs.get(q.topic_id)) || '', topicName: q.topic_name,
-      question: q.question, starters: q.starters || [], ...(q.seed ? { seed: q.seed } : {}), ...(versionsOf(q).length ? { suggestions: versionsOf(q) } : {}), createdAt: ms(q.created_at),
+      question: q.question, starters: q.starters || [], ...(q.seed ? { seed: q.seed } : {}), ...(versionsOf(q).length ? { suggestions: versionsOf(q) } : {}), ...(hiddenQ.has(q.id) ? { hidden: true } : {}), createdAt: ms(q.created_at),
     })),
     entries: answers.map((a) => {
       const retryFlu = flu.get(`${a.id}:retry`);
@@ -1136,6 +1138,49 @@ export async function deleteRecordingItem(r: RecordingItem): Promise<void> {
   if (rm.error) throw new Error(`Delete recording: ${rm.error.message}`);
   check(await supabase.from('recordings').delete().eq('id', r.id), 'Delete recording');
   if (r.kind === 'shadowing') await supabase.from('shadowing_attempts').update({ recording_path: null }).eq('recording_path', r.path);
+}
+
+// ---------------------------------------------------------------------------
+// Permanent session delete (one atomic RPC, own rows only) + recording files
+// ---------------------------------------------------------------------------
+const PENDING_KEY = (userId: string) => `speakup.pendingAudioDelete.${userId}`;
+function pendingPaths(userId: string): string[] {
+  try { const v = JSON.parse(localStorage.getItem(PENDING_KEY(userId)) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; }
+}
+function setPendingPaths(userId: string, paths: string[]) {
+  try { if (paths.length) localStorage.setItem(PENDING_KEY(userId), JSON.stringify([...new Set(paths)].slice(0, 2000))); else localStorage.removeItem(PENDING_KEY(userId)); } catch { /* ignore */ }
+}
+
+/** Remove storage objects (own folder only). Returns the paths that could not be removed. */
+export async function removeStoragePaths(userId: string, paths: string[]): Promise<string[]> {
+  const own = [...new Set(paths)].filter((p) => p.startsWith(`${userId}/`));
+  const failed: string[] = [];
+  for (const c of chunks(own, 100)) {
+    const r = await supabase.storage.from('recordings').remove(c).catch((e) => ({ error: e as Error }));
+    if (r.error) failed.push(...c);
+  }
+  own.forEach((p) => signed.delete(p));
+  return failed;
+}
+
+/** Retry audio files whose removal failed after an earlier delete (called on load). */
+export async function retryPendingAudioDeletes(userId: string): Promise<void> {
+  const p = pendingPaths(userId);
+  if (p.length) setPendingPaths(userId, await removeStoragePaths(userId, p));
+}
+
+export interface DeleteResult { deleted: number; paths: string[]; audioPending: number }
+/** Delete sessions for good: rows (atomic RPC) then their recording files. Throws if the rows were not deleted. */
+export async function deleteSessionsRemote(userId: string, targets: { kind: string; ids: string[] }[]): Promise<DeleteResult> {
+  const clean = targets.map((t) => ({ kind: t.kind, ids: t.ids.filter(isUuid) })).filter((t) => t.ids.length);
+  if (!clean.length) return { deleted: 0, paths: [], audioPending: 0 };
+  const r = await supabase.rpc('delete_my_sessions', { p_targets: j(clean) });
+  if (r.error) throw new Error(`Delete: ${r.error.message}`);
+  const out = (r.data || {}) as { deleted?: number; paths?: string[] };
+  const paths = Array.isArray(out.paths) ? out.paths : [];
+  const failed = await removeStoragePaths(userId, paths);
+  if (failed.length) setPendingPaths(userId, [...pendingPaths(userId), ...failed]);
+  return { deleted: Number(out.deleted) || 0, paths, audioPending: failed.length };
 }
 
 const signed = new Map<string, { url: string; until: number }>();

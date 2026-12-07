@@ -56,6 +56,8 @@ export default function Replay() {
     return state.questions.filter((q) => {
       if (q.date >= today && !qid) return false; // old questions only
       const ans = answersFor(state.entries, q);
+      // "Delete this whole day" hides it from Replay (until he answers it again).
+      if (q.hidden && q.id !== qid && !ans.length && !q.suggestions?.length) return false;
       if (topic && topicIdOf(q.topicId, q.topicName) !== topic && `name:${q.topicName}` !== topic) return false;
       if (filter === 'answered') return ans.length > 0;
       if (filter === 'new') return ans.length === 0;
@@ -67,7 +69,7 @@ export default function Replay() {
 
   const counts = useMemo(() => {
     const m = new Map<string, number>();
-    state.questions.filter((q) => q.date < today).forEach((q) => { const k = topicIdOf(q.topicId, q.topicName) || `name:${q.topicName}`; m.set(k, (m.get(k) || 0) + 1); });
+    state.questions.filter((q) => q.date < today && !q.hidden).forEach((q) => { const k = topicIdOf(q.topicId, q.topicName) || `name:${q.topicName}`; m.set(k, (m.get(k) || 0) + 1); });
     return m;
   }, [state.questions, today]);
 
