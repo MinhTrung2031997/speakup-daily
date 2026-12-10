@@ -2,7 +2,7 @@
 // start / silence detection, then the measurements from the waveform (+ Gemini filler count).
 import { audioRecordingSupported } from './recorder';
 import { decodePcm, measurePauses, speechOnset, wavBase64, type AudioClip } from './audio';
-import { naturalSpeechUrl } from './tts';
+import { naturalSpeechUrl, playOnShared, stopVoice } from './tts';
 import { accentVoice, createRecognition, preferredAccent, speakWith, stopSpeaking } from './speech';
 import { countFillers } from './fluency';
 import { quickFireFillers } from './ai';
@@ -91,9 +91,8 @@ export async function prepareVoices(texts: string[], onReady: (done: number) => 
   return out;
 }
 
-let playing: HTMLAudioElement | null = null;
 export function stopQuestion() {
-  if (playing) { playing.pause(); playing = null; }
+  stopVoice();
   stopSpeaking();
 }
 
@@ -101,15 +100,10 @@ export function stopQuestion() {
 export async function playQuestion(text: string, url: string | null): Promise<'natural' | 'browser'> {
   stopQuestion();
   if (url) {
-    try {
-      const a = new Audio(url);
-      playing = a;
-      const ended = new Promise<void>((r) => { a.onended = () => r(); a.onpause = () => r(); a.onerror = () => r(); });
-      await a.play();
-      await ended;
-      playing = null;
-      return 'natural';
-    } catch { /* fall back */ }
+    // The shared tap-unlocked element: a new Audio() per question is refused on iPad after the first.
+    const r = await playOnShared(url);
+    if (r === 'ended' || r === 'stopped') return 'natural';
+    /* blocked / failed: fall back to the browser voice */
   }
   const accent = preferredAccent();
   await speakWith(text, { voice: accentVoice(accent, ''), rate: 1, lang: accent === 'UK' ? 'en-GB' : 'en-US' });

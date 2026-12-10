@@ -122,6 +122,7 @@ export default function PartnerRun({ session, autoPlay, maxTurns, speakerOf, nex
         </div>
       </div>
       <Bubbles turns={cur.turns} speakerOf={speakerOf} hidden={hidden} speaking={player.speaking} onReplay={(t) => void player.play([lineOf(t)])} highlight={hidden ? [] : highlight} />
+      {player.blocked && <button className="btn-primary w-full" onClick={player.resume} data-testid="partner-continue">▶ Tap to continue</button>}
       {busy && <div className="flex items-center gap-2 text-sm text-slate-500"><Spinner className="h-3.5 w-3.5" /> {cur.kind === 'discord' ? 'the group is talking…' : 'thinking…'}</div>}
       <div ref={bottomRef} />
       <ErrorBox error={error} onRetry={cur.turns[cur.turns.length - 1]?.role === 'user' ? retry : undefined} />

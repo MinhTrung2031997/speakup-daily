@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { speechWatchdogMs } from './audioSeq';
 
 /* ---------------- Speech-to-text (Web Speech API) ---------------- */
 
@@ -198,23 +199,82 @@ export function pickVoice(voiceURI: string): SpeechSynthesisVoice | undefined {
   return all.find((v) => v.voiceURI === voiceURI) || all.find((v) => v.lang === 'en-US') || all.find((v) => v.lang.startsWith('en'));
 }
 
-/** Speak one piece of text. Resolves when finished (or cancelled). */
-export function speak(text: string, opts: { voiceURI: string; rate: number }): Promise<void> {
+// iOS Safari garbage-collects an utterance nobody references, and then `onend` never fires: keep refs to
+// the ones being spoken, and give every wait a watchdog so a player can't hang.
+const live = new Set<SpeechSynthesisUtterance>();
+let lastCancel = 0;
+
+function say(u: SpeechSynthesisUtterance) {
+  const ss = window.speechSynthesis;
+  const go = () => { try { if (ss.paused) ss.resume(); } catch { /* ignore */ } ss.speak(u); };
+  // iOS drops an utterance spoken right after cancel(): leave it a moment.
+  const wait = 250 - (Date.now() - lastCancel);
+  if (wait > 0) setTimeout(go, wait); else go();
+}
+
+/** Speak one utterance; resolves on end / error / watchdog (never hangs). */
+function utter(text: string, set: (u: SpeechSynthesisUtterance) => void, rate: number, onStart?: () => void): Promise<void> {
   return new Promise((resolve) => {
     if (!ttsSupported()) return resolve();
     const u = new SpeechSynthesisUtterance(text);
+    set(u);
+    live.add(u);
+    let done = false;
+    const finish = () => { if (!done) { done = true; clearTimeout(timer); live.delete(u); resolve(); } };
+    const timer = setTimeout(finish, speechWatchdogMs(text, rate));
+    u.onstart = () => onStart?.();
+    u.onend = finish;
+    u.onerror = finish;
+    say(u);
+  });
+}
+
+/** Speak one piece of text. Resolves when finished, cancelled, or after a safety timeout. */
+export function speak(text: string, opts: { voiceURI: string; rate: number }): Promise<void> {
+  return utter(text, (u) => {
     const v = pickVoice(opts.voiceURI);
     if (v) u.voice = v;
     u.lang = v?.lang || 'en-US';
     u.rate = opts.rate;
-    u.onend = () => resolve();
-    u.onerror = () => resolve();
-    window.speechSynthesis.speak(u);
-  });
+  }, opts.rate);
 }
 
 export function stopSpeaking() {
-  if (ttsSupported()) window.speechSynthesis.cancel();
+  if (!ttsSupported()) return;
+  const ss = window.speechSynthesis;
+  // Only cancel when something is queued: a needless cancel() makes iOS drop the next speak().
+  if (ss.speaking || ss.pending || live.size) { ss.cancel(); lastCancel = Date.now(); }
+  live.clear();
+}
+
+/**
+ * Queue several texts at once (one speechSynthesis queue, no waits between them, which iOS handles
+ * better than chaining). `onStart(j)` when item j starts. Resolves when the last one ends or on a watchdog.
+ */
+export function speakQueue(items: { text: string; voice?: SpeechSynthesisVoice; rate: number; pitch?: number; lang?: string }[], onStart?: (j: number) => void): Promise<void> {
+  if (!ttsSupported() || !items.length) return Promise.resolve();
+  return new Promise((resolve) => {
+    let done = false;
+    const us: SpeechSynthesisUtterance[] = [];
+    const finish = () => { if (!done) { done = true; clearTimeout(timer); us.forEach((u) => live.delete(u)); resolve(); } };
+    const total = items.reduce((n, it) => n + speechWatchdogMs(it.text, it.rate), 0);
+    const timer = setTimeout(finish, total);
+    items.forEach((it, j) => {
+      const u = new SpeechSynthesisUtterance(it.text);
+      if (it.voice) u.voice = it.voice;
+      u.lang = it.voice?.lang || it.lang || 'en-US';
+      u.rate = it.rate;
+      u.pitch = it.pitch ?? 1;
+      u.onstart = () => onStart?.(j);
+      if (j === items.length - 1) { u.onend = finish; u.onerror = finish; } else u.onerror = (e) => { if ((e as SpeechSynthesisErrorEvent).error === 'canceled' || (e as SpeechSynthesisErrorEvent).error === 'interrupted') finish(); };
+      us.push(u);
+      live.add(u);
+    });
+    const ss = window.speechSynthesis;
+    const go = () => { try { if (ss.paused) ss.resume(); } catch { /* ignore */ } us.forEach((u) => ss.speak(u)); };
+    const wait = 250 - (Date.now() - lastCancel);
+    if (wait > 0) setTimeout(go, wait); else go();
+  });
 }
 
 /* ---------------- Two-voice dialogue playback (Listen tab) ---------------- */
@@ -245,22 +305,12 @@ export function dialogueVoices(accent: 'US' | 'UK'): { voice?: SpeechSynthesisVo
 
 /** Speak with an explicit voice/pitch. Resolves when finished, cancelled, or after a safety timeout. */
 export function speakWith(text: string, opts: { voice?: SpeechSynthesisVoice; rate: number; pitch?: number; lang?: string }): Promise<void> {
-  return new Promise((resolve) => {
-    if (!ttsSupported()) return resolve();
-    let done = false;
-    const finish = () => { if (!done) { done = true; clearTimeout(timer); resolve(); } };
-    // Some browsers never fire onend (e.g. no voices installed); don't hang the player.
-    const words = text.split(/\s+/).length;
-    const timer = setTimeout(finish, Math.max(4000, (words / (2.6 * opts.rate)) * 1000 * 2 + 3000));
-    const u = new SpeechSynthesisUtterance(text);
+  return utter(text, (u) => {
     if (opts.voice) u.voice = opts.voice;
     u.lang = opts.voice?.lang || opts.lang || 'en-US';
     u.rate = opts.rate;
     u.pitch = opts.pitch ?? 1;
-    u.onend = finish;
-    u.onerror = finish;
-    window.speechSynthesis.speak(u);
-  });
+  }, opts.rate);
 }
 
 /** The accent chosen on the Listen tab (US or UK), used for pronunciation targets. Default US. */

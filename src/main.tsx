@@ -4,7 +4,11 @@ import App from './App';
 import ConfirmHost from './components/ConfirmDialog';
 import ToastHost from './components/Toast';
 import { AuthGate } from './lib/auth';
+import { installAudioUnlock } from './lib/tts';
 import './index.css';
+
+// iPad/iPhone Safari: unlock the shared audio element + speech on the first taps.
+installAudioUnlock();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'rea
 import { matchScore, markPhrases, splitSentences } from '../lib/diff';
 import { useRecorder, type Recording } from '../lib/recorder';
 import { ttsSupported } from '../lib/speech';
-import { speakNatural, stopVoice } from '../lib/tts';
+import { playOnShared, speakNatural, stopVoice } from '../lib/tts';
 import { useStore } from '../lib/store';
 import { uid } from '../lib/date';
 import { clipFromUrl, type AudioClip } from '../lib/audio';
@@ -23,16 +23,9 @@ function speakSafe(text: string, opts: { voiceURI: string; rate: number }) {
   return Promise.race([speakNatural(text, opts).then(() => undefined), new Promise<void>((r) => setTimeout(r, limit))]);
 }
 
-function playUrl(url: string, audioRef: MutableRefObject<HTMLAudioElement | null>) {
-  return new Promise<void>((resolve) => {
-    audioRef.current?.pause();
-    const a = new Audio(url);
-    audioRef.current = a;
-    a.onended = () => resolve();
-    a.onerror = () => resolve();
-    a.onpause = () => resolve();
-    a.play().catch(() => resolve());
-  });
+// On the shared tap-unlocked element (iPad refuses a new Audio() that starts after an await). Never hangs.
+async function playUrl(url: string, _audioRef: MutableRefObject<HTMLAudioElement | null>) {
+  await playOnShared(url);
 }
 
 /**

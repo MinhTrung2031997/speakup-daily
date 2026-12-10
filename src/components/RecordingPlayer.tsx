@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../lib/store';
 import { recordingUrl } from '../lib/db';
+import { blessAudio } from '../lib/tts';
 import type { RecordingItem } from '../lib/types';
 import { Spinner } from './ui';
 import Icon from './Icon';
@@ -28,13 +29,15 @@ export default function RecordingPlayer({ rec, label, compact = false }: { rec: 
       if (!audio.current) {
         setState('loading');
         const a = new Audio();
+        blessAudio(a); // inside the tap: lets iPad Safari play it after the URL await below
         a.preload = 'auto';
+        const src = await recordingUrl(rec.path);
         a.ontimeupdate = () => setPos(a.currentTime);
         a.onplay = () => setState('playing');
         a.onpause = () => setState('paused');
         a.onended = () => { setState('idle'); setPos(0); };
         a.onerror = () => { setState('idle'); setError('Could not play this recording.'); };
-        a.src = await recordingUrl(rec.path);
+        a.src = src;
         audio.current = a;
       }
       await audio.current.play();

@@ -180,7 +180,7 @@ function WordStep({ n, total, word, prog, date, onChange, onNext }: {
   onChange: (p: Partial<WordProgress>) => void; onNext: () => void;
 }) {
   const [step, setStep] = useState<number>(prog.done ? 4 : prog.step || 1);
-  const { play, playing } = usePlayer();
+  const { play, playing, blocked } = usePlayer();
   const go = (s: number) => { stopVoice(); setStep(s); if (s > (prog.step || 1)) onChange({ step: s as WordProgress['step'] }); };
 
   useEffect(() => {
@@ -191,7 +191,7 @@ function WordStep({ n, total, word, prog, date, onChange, onNext }: {
   const PlayBtn = ({ texts, tag, label }: { texts: string[]; tag: string; label: string }) => (
     <button type="button" className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium ${playing === tag ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-200'}`}
       onClick={() => play(texts, tag)} aria-label={playing === tag ? 'Stop' : label} data-testid={`play-${tag}`} data-state={playing === tag ? 'playing' : 'idle'}>
-      <span aria-hidden>{playing === tag ? '⏹' : '🔊'}</span> {playing === tag ? 'Stop' : label}
+      <span aria-hidden>{playing === tag ? '⏹' : blocked === tag ? '▶' : '🔊'}</span> {playing === tag ? 'Stop' : blocked === tag ? 'Tap to continue' : label}
     </button>
   );
 

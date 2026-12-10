@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { markPhrases, splitSentences } from '../lib/diff';
 import { preferredAccent, ttsSupported } from '../lib/speech';
-import { naturalSpeechUrl, speakNatural, stopVoice } from '../lib/tts';
+import { speakTexts, stopVoice } from '../lib/tts';
 import { Spinner } from './ui';
 import { useStore } from '../lib/store';
 import Icon from './Icon';
@@ -19,31 +19,30 @@ export default function ListenPlayer({ text, phrases = [], hidden = false }: { t
   const [current, setCurrent] = useState(-1);
   const [playing, setPlaying] = useState(false);
   const runId = useRef(0);
+  const [blockedAt, setBlockedAt] = useState(-1);
 
   useEffect(() => () => { runId.current++; stopVoice(); }, []);
-  useEffect(() => { runId.current++; stopVoice(); setPlaying(false); setCurrent(-1); }, [text]);
+  useEffect(() => { runId.current++; stopVoice(); setPlaying(false); setCurrent(-1); setBlockedAt(-1); }, [text]);
 
+  // One shared, tap-unlocked audio element plays every sentence (iPad Safari refused a new one per
+  // sentence and Listen stopped after sentence 1). If it is still refused, show "Tap to continue".
   const play = async (from = 0) => {
-    stopVoice();
     const id = ++runId.current;
     setPlaying(true);
-    for (let i = from; i < sentences.length; i++) {
-      if (runId.current !== id) return;
-      setCurrent(i);
-      // Warm the cache for the next two sentences while this one plays.
-      sentences.slice(i + 1, i + 3).forEach((t) => naturalSpeechUrl(t, accent).catch(() => {}));
-      setLoading(true);
-      const r = await speakNatural(sentences[i], { accent, voiceURI, rate, onStart: () => runId.current === id && setLoading(false) });
-      if (runId.current === id) setLoading(false);
-      if (r === 'blocked' || r === 'none') break;
-    }
-    if (runId.current === id) {
-      setPlaying(false);
-      setCurrent(-1);
-    }
+    setBlockedAt(-1);
+    setLoading(true);
+    const r = await speakTexts(sentences.slice(from).map((text) => ({ text, accent, voiceURI, rate })), {
+      onItem: (i) => { if (runId.current === id) { setCurrent(from + i); setLoading(true); } },
+      onStart: () => { if (runId.current === id) setLoading(false); },
+    });
+    if (runId.current !== id) return;
+    setPlaying(false);
+    setLoading(false);
+    if (r.status === 'blocked') { setBlockedAt(from + r.at); setCurrent(from + r.at); } else setCurrent(-1);
   };
   const stop = () => {
     runId.current++;
+    setBlockedAt(-1);
     stopVoice();
     setPlaying(false);
     setLoading(false);
@@ -76,8 +75,10 @@ export default function ListenPlayer({ text, phrases = [], hidden = false }: { t
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/60">
           {playing ? (
             <button className="btn-primary !px-3" onClick={stop} data-testid="listen-stop">{loading ? <Spinner /> : <Icon name="stop" className="h-4 w-4" />} {loading ? 'Loading voice…' : 'Stop'}</button>
+          ) : blockedAt >= 0 ? (
+            <button className="btn-primary !px-3" onClick={() => play(blockedAt)} data-testid="listen-continue"><Icon name="play" className="h-4 w-4" /> Tap to continue</button>
           ) : (
-            <button className="btn-primary !px-3" onClick={() => play(0)} data-testid="listen-play"><Icon name="play" className="h-4 w-4" /> Listen</button>
+            <button className="btn-primary !px-3" onClick={() => play(0)} data-testid="listen-play" data-state={playing ? 'playing' : 'idle'}><Icon name="play" className="h-4 w-4" /> Listen</button>
           )}
           <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
             Speed

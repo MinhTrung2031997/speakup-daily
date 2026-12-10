@@ -140,7 +140,7 @@ function Composer({ onDone }: { onDone: (s: SaySession) => void }) {
 }
 
 function Flow({ session, patch }: { session: SaySession; patch: (p: Partial<SaySession>) => void }) {
-  const { play, playing } = useVoicePlayer();
+  const { play, playing, blocked } = useVoicePlayer();
   const { result } = session;
   const picked = session.picked != null ? result.versions[session.picked] : null;
 
@@ -172,7 +172,7 @@ function Flow({ session, patch }: { session: SaySession; patch: (p: Partial<SayS
                 <span className="font-semibold">{u.icon} {u.label} · {u.hint}</span>
                 <button type="button" onClick={() => play([v.english], `v${i}`)} data-testid="say-play" data-state={playing === `v${i}` ? 'playing' : 'idle'} aria-label={playing === `v${i}` ? 'Stop' : `Hear the ${u.label} version`}
                   className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium ${playing === `v${i}` ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-200'}`}>
-                  <span aria-hidden>{playing === `v${i}` ? '⏹' : '🔊'}</span> {playing === `v${i}` ? 'Stop' : 'Hear it'}
+                  <span aria-hidden>{playing === `v${i}` ? '⏹' : blocked === `v${i}` ? '▶' : '🔊'}</span> {playing === `v${i}` ? 'Stop' : blocked === `v${i}` ? 'Tap to continue' : 'Hear it'}
                 </button>
               </div>
               <p className="text-lg font-medium leading-snug text-slate-900 dark:text-white">{v.english}</p>

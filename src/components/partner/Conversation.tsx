@@ -13,31 +13,47 @@ import Icon from '../Icon';
 export interface Speaker { name: string; accent: Accent }
 export interface SpokenLine { text: string; speaker: Speaker }
 
-/** Plays lines one after another, each in the speaker's accent + voice. Returns false if it was cancelled. */
+/**
+ * Plays lines one after another, each in the speaker's accent + voice, on the shared tap-unlocked audio
+ * element. Returns false if it was cancelled. If the browser refuses to play (iOS without a recent tap),
+ * `blocked` turns on and the promise waits for `resume()` (a "Tap to continue" button) or `stop()`.
+ */
 export function useLinePlayer() {
   const { state } = useStore();
   const token = useRef(0);
   const [speaking, setSpeaking] = useState<string | null>(null);
-  useEffect(() => () => { token.current++; stopVoice(); }, []);
-  const stop = useCallback(() => { token.current++; stopVoice(); setSpeaking(null); }, []);
+  const [blocked, setBlocked] = useState(false);
+  const waiter = useRef<((go: boolean) => void) | null>(null);
+  useEffect(() => () => { token.current++; waiter.current?.(false); stopVoice(); }, []);
+  const stop = useCallback(() => { token.current++; waiter.current?.(false); waiter.current = null; setBlocked(false); stopVoice(); setSpeaking(null); }, []);
+  const resume = useCallback(() => { const w = waiter.current; waiter.current = null; setBlocked(false); w?.(true); }, []);
   const play = useCallback(async (lines: SpokenLine[]): Promise<boolean> => {
+    waiter.current?.(false);
     const mine = ++token.current;
     // Fetch every clip at once so the next speaker is ready when the previous one stops.
     if (!getDemoMode()) lines.forEach((l) => naturalSpeechUrl(l.text, l.speaker.accent, personaVoice(l.speaker.name, l.speaker.accent)).catch(() => {}));
-    for (const l of lines) {
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
       if (token.current !== mine) return false;
       setSpeaking(l.text);
       const how = await speakNatural(l.text, {
         accent: l.speaker.accent, voice: personaVoice(l.speaker.name, l.speaker.accent), pitch: personaPitch(l.speaker.name),
         voiceURI: state.settings.voiceURI, rate: state.settings.rate, clipEnd: /[—–-]\s*$/.test(l.text),
       });
-      if (how === 'blocked' && token.current === mine) { setSpeaking(null); return true; }
+      if (token.current !== mine) return false;
+      if (how === 'blocked') {
+        setSpeaking(null);
+        setBlocked(true);
+        const go = await new Promise<boolean>((r) => { waiter.current = r; });
+        if (!go || token.current !== mine) return false;
+        i--; // the tap unlocked audio: say this line again
+      }
     }
     if (token.current !== mine) return false;
     setSpeaking(null);
     return true;
   }, [state.settings.voiceURI, state.settings.rate]);
-  return { play, stop, speaking };
+  return { play, stop, resume, blocked, speaking };
 }
 
 const COLORS = ['bg-slate-100 dark:bg-slate-800', 'bg-violet-100 dark:bg-violet-900/40', 'bg-emerald-100 dark:bg-emerald-900/40', 'bg-amber-100 dark:bg-amber-900/30'];
