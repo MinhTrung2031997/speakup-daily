@@ -99,6 +99,11 @@ export function installAudioUnlock() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && activeClip) stopVoice(); });
 }
 
+// Players that repeat (loop) listen here: when ANY other playback starts, they stop, so only one plays.
+const startListeners = new Set<() => void>();
+export function onPlaybackStart(fn: () => void): () => void { startListeners.add(fn); return () => { startListeners.delete(fn); }; }
+function playbackStarted() { [...startListeners].forEach((f) => f()); }
+
 function stopPlayback() {
   gen++;
   activeClip?.stop();
@@ -107,12 +112,14 @@ function stopPlayback() {
 }
 
 export function stopVoice() {
+  playbackStarted(); // repeating players waiting in the gap stop too
   seq++;
   stopPlayback();
 }
 
 /** Play any URL (a cached clip, a recording) on the shared element. Never hangs. */
 export async function playOnShared(url: string, opts: { rate?: number; onStart?: () => void } = {}): Promise<ClipResult> {
+  playbackStarted();
   stopPlayback();
   const clip = playClip(sharedAudio(), url, opts);
   activeClip = clip;
@@ -130,6 +137,7 @@ export interface SpeakOpts { accent?: Accent; voice?: string; voiceURI?: string;
  * every wait has a watchdog). 'blocked' = the browser refused to play (no tap yet); 'none' = stopped.
  */
 export async function speakNatural(text: string, opts: SpeakOpts = {}): Promise<VoiceResult> {
+  playbackStarted();
   stopPlayback();
   const mine = gen;
   const accent = opts.accent || preferredAccent();
@@ -166,6 +174,7 @@ export type SeqResult = { status: 'done' | 'stopped' | 'blocked'; at: number };
  */
 export async function speakTexts(items: SpeakItem[], cb: { onItem?: (i: number) => void; onStart?: (i: number, how: VoiceResult) => void } = {}): Promise<SeqResult> {
   stopVoice();
+  playbackStarted();
   const mine = seq;
   const r = await playSequence(items, {
     cancelled: () => seq !== mine,
@@ -179,7 +188,7 @@ export async function speakTexts(items: SpeakItem[], cb: { onItem?: (i: number) 
   });
   if (r.status === 'cancelled') return { status: 'stopped', at: r.at };
   if (r.status === 'blocked') return { status: 'blocked', at: r.at };
-  if (r.status === 'none') return { status: seq === mine ? 'done' : 'stopped', at: r.at };
+  if (r.status === 'none') return { status: 'stopped', at: r.at }; // stopped by Stop or by another player starting
   return { status: 'done', at: r.at };
 }
 

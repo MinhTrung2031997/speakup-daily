@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { markPhrases, splitSentences } from '../lib/diff';
 import { preferredAccent, ttsSupported } from '../lib/speech';
-import { speakTexts, stopVoice } from '../lib/tts';
+import { speakTexts } from '../lib/tts';
 import { Spinner } from './ui';
 import { useStore } from '../lib/store';
 import Icon from './Icon';
+import RepeatToggle from './RepeatToggle';
+import { useLoopRunner } from '../lib/useRepeatLoop';
 
 /**
  * Reads text aloud sentence by sentence with the natural AI voice (cached per sentence; the browser voice
@@ -18,36 +20,44 @@ export default function ListenPlayer({ text, phrases = [], hidden = false }: { t
   const sentences = useMemo(() => splitSentences(text), [text]);
   const [current, setCurrent] = useState(-1);
   const [playing, setPlaying] = useState(false);
-  const runId = useRef(0);
   const [blockedAt, setBlockedAt] = useState(-1);
 
-  useEffect(() => () => { runId.current++; stopVoice(); }, []);
-  useEffect(() => { runId.current++; stopVoice(); setPlaying(false); setCurrent(-1); setBlockedAt(-1); }, [text]);
 
   // One shared, tap-unlocked audio element plays every sentence (iPad Safari refused a new one per
   // sentence and Listen stopped after sentence 1). If it is still refused, show "Tap to continue".
+  // With Repeat on, it starts again from the first sentence after a short gap, until Stop.
+  const loop = useLoopRunner(async (from) => {
+    const r = await speakTexts(sentences.slice(from).map((t) => ({ text: t, accent, voiceURI, rate })), {
+      onItem: (i) => { setCurrent(from + i); setLoading(true); },
+      onStart: () => setLoading(false),
+    });
+    return r;
+  });
+  const runRef = useRef(0);
   const play = async (from = 0) => {
-    const id = ++runId.current;
+    const id = ++runRef.current;
     setPlaying(true);
     setBlockedAt(-1);
     setLoading(true);
-    const r = await speakTexts(sentences.slice(from).map((text) => ({ text, accent, voiceURI, rate })), {
-      onItem: (i) => { if (runId.current === id) { setCurrent(from + i); setLoading(true); } },
-      onStart: () => { if (runId.current === id) setLoading(false); },
-    });
-    if (runId.current !== id) return;
+    const r = await loop.start(from);
+    if (runRef.current !== id) return;
     setPlaying(false);
     setLoading(false);
     if (r.status === 'blocked') { setBlockedAt(from + r.at); setCurrent(from + r.at); } else setCurrent(-1);
   };
   const stop = () => {
-    runId.current++;
+    runRef.current++;
     setBlockedAt(-1);
-    stopVoice();
+    loop.stop();
     setPlaying(false);
     setLoading(false);
     setCurrent(-1);
   };
+  useEffect(() => () => { runRef.current++; }, []);
+  const stopRef = useRef(stop);
+  stopRef.current = stop;
+  useEffect(() => { stopRef.current(); }, [text]);
+
   const pickAccent = (a: 'US' | 'UK') => {
     try { localStorage.setItem('speakup.listen', JSON.stringify({ ...JSON.parse(localStorage.getItem('speakup.listen') || '{}'), accent: a })); } catch { /* ignore */ }
     setAccentState(a);
@@ -80,6 +90,8 @@ export default function ListenPlayer({ text, phrases = [], hidden = false }: { t
           ) : (
             <button className="btn-primary !px-3" onClick={() => play(0)} data-testid="listen-play" data-state={playing ? 'playing' : 'idle'}><Icon name="play" className="h-4 w-4" /> Listen</button>
           )}
+          <RepeatToggle />
+          {playing && loop.plays > 0 && <span className="text-xs font-medium text-violet-700 dark:text-violet-300" data-testid="play-count">Played {loop.plays}×</span>}
           <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
             Speed
             <input type="range" min={0.75} max={1.25} step={0.05} value={rate} onChange={(e) => setSetting({ rate: Number(e.target.value) })} className="w-24 accent-blue-600" />

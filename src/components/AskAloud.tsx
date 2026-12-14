@@ -5,20 +5,30 @@ import { useStore } from '../lib/store';
 import { preferredAccent } from '../lib/speech';
 import { speakNatural, spokenQuestion, stopVoice } from '../lib/tts';
 import { Spinner } from './ui';
+import RepeatToggle from './RepeatToggle';
+import { useLoopRunner } from '../lib/useRepeatLoop';
 
 const played = new Set<string>(); // auto-play once per question per page load
 
-export function AskAloudButton({ id, question, auto = true, lead = true, label = 'Hear it' }: { id: string; question: string; auto?: boolean; lead?: boolean; label?: string }) {
+export function AskAloudButton({ id, question, auto = true, lead = true, label = 'Hear it', repeat = false }: { id: string; question: string; auto?: boolean; lead?: boolean; label?: string; repeat?: boolean }) {
   const { state } = useStore();
-  const [st, setSt] = useState<'idle' | 'loading' | 'playing'>('idle');
+  const [st, setSt] = useState<'idle' | 'loading' | 'playing' | 'blocked'>('idle');
   const [how, setHow] = useState('');
   const alive = useRef(true);
   const text = lead ? spokenQuestion(question, state.profile.name) : question;
-  const play = async () => {
-    if (st !== 'idle') { stopVoice(); setSt('idle'); return; }
-    setSt('loading');
+  // Shared tap-unlocked player (iPad fix). With `repeat`, Repeat on = say it again after a short gap until Stop.
+  const loop = useLoopRunner(async () => {
     const r = await speakNatural(text, { accent: preferredAccent(), voiceURI: state.settings.voiceURI, onStart: (h) => { if (alive.current) { setSt('playing'); setHow(h); } } });
-    if (alive.current) { setSt('idle'); if (r !== 'blocked' && r !== 'none') setHow(r); }
+    return { status: r === 'blocked' ? 'blocked' : r === 'none' ? 'stopped' : 'done', at: 0 };
+  }, { allowRepeat: repeat });
+  const run = useRef(0);
+  const play = async () => {
+    if (st === 'loading' || st === 'playing') { run.current++; loop.stop(); setSt('idle'); return; }
+    const id = ++run.current;
+    setSt('loading');
+    const r = await loop.start(0);
+    if (!alive.current || run.current !== id) return;
+    setSt(r.status === 'blocked' ? 'blocked' : 'idle');
   };
   useEffect(() => {
     alive.current = true;
@@ -26,12 +36,17 @@ export function AskAloudButton({ id, question, auto = true, lead = true, label =
     return () => { alive.current = false; stopVoice(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+  const busy = st === 'loading' || st === 'playing';
   return (
-    <button type="button" onClick={play} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${st === 'playing' ? 'bg-blue-600 text-white dark:bg-blue-500 dark:text-slate-950' : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-200'}`}
-      aria-label={st === 'idle' ? 'Play the question' : 'Stop'} data-testid="ask-aloud" data-state={st} data-voice={how}>
-      {st === 'loading' ? <Spinner className="h-3.5 w-3.5" /> : <span aria-hidden>{st === 'playing' ? '⏹' : '🔊'}</span>}
-      {st === 'playing' ? 'Stop' : st === 'loading' ? 'Loading voice…' : label}
-    </button>
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <button type="button" onClick={play} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition ${st === 'playing' ? 'bg-blue-600 text-white dark:bg-blue-500 dark:text-slate-950' : 'bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-200'}`}
+        aria-label={busy ? 'Stop' : st === 'blocked' ? 'Tap to continue' : 'Play the question'} data-testid="ask-aloud" data-state={st} data-voice={how} data-looping={loop.looping ? '1' : '0'}>
+        {st === 'loading' ? <Spinner className="h-3.5 w-3.5" /> : <span aria-hidden>{busy ? '⏹' : st === 'blocked' ? '▶' : '🔊'}</span>}
+        {st === 'playing' ? 'Stop' : st === 'loading' ? 'Loading voice…' : st === 'blocked' ? 'Tap to continue' : label}
+      </button>
+      {repeat && <RepeatToggle />}
+      {repeat && busy && loop.plays > 0 && <span className="text-xs font-medium text-violet-700 dark:text-violet-300" data-testid="play-count">Played {loop.plays}×</span>}
+    </span>
   );
 }
 

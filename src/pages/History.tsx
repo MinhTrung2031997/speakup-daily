@@ -1,5 +1,7 @@
 import { groupTopics, topicIdOf } from '../lib/topics';
+import { stopVoice } from "../lib/tts";
 import { AskAloudButton } from '../components/AskAloud';
+import { CopyButton, OpenToggle, SelectableArea } from '../components/SelectableCard';
 import { askConfirm } from '../components/ConfirmDialog';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -28,13 +30,16 @@ export default function History() {
   const [tab, setTabState] = useState<'daily' | 'answers' | 'chats' | 'listening'>(urlTab === 'daily' || urlTab === 'chats' || urlTab === 'listening' ? urlTab : 'answers');
   const sel = useSelection();
   const del = useSessionDelete();
-  const setTab = (t: typeof tab) => { sel.stop(); setTabState(t); setParams(t === 'answers' ? {} : { tab: t }, { replace: true }); };
+  const setTab = (t: typeof tab) => { stopVoice(); sel.stop(); setTabState(t); setParams(t === 'answers' ? {} : { tab: t }, { replace: true }); };
   const [dailyFilter, setDailyFilter] = useState<'all' | 'answered' | 'suggested' | 'starred'>('all');
   const [dailyShown, setDailyShown] = useState(10);
   const [query, setQuery] = useState('');
   const [topic, setTopic] = useState('');
   const [date, setDate] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  // Chats / Listening cards (<details>) are opened from their text or chevron, so the text itself can be selected.
+  const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+  const toggleDetails = (id: string) => { stopVoice(); setOpenIds((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; }); };
 
   // Topic filter: every topic in the catalogue (grouped), plus any old/custom topic names found in the data.
   // Old rows ("☕ Daily Life", "Hobbies", ...) map onto the new catalogue topics.
@@ -208,7 +213,7 @@ export default function History() {
           {daily.length ? (
             <>
               {shownDaily.map(({ q: dq, answers }) => <DailyRow key={dq.id} q={dq} answers={answers} open={open === dq.id} sel={sel}
-                onToggle={() => (sel.on ? sel.toggle(dq.id) : setOpen(open === dq.id ? null : dq.id))} onDelete={() => void deleteDays([{ q: dq, answers }])} />)}
+                onToggle={() => { stopVoice(); if (sel.on) sel.toggle(dq.id); else setOpen(open === dq.id ? null : dq.id); }} onDelete={() => void deleteDays([{ q: dq, answers }])} />)}
               {daily.length > dailyShown && <button className="btn-soft w-full justify-center" onClick={() => setDailyShown((n) => n + 10)}>Show more ({daily.length - dailyShown} left)</button>}
             </>
           ) : (
@@ -219,14 +224,15 @@ export default function History() {
         listens.length ? (
           <div className="space-y-2">
             {listens.map((l) => (
-              <details key={l.id} className="card !p-0" data-session={l.id} data-testid="history-card" open={sel.on ? false : undefined}>
-                <summary className="flex cursor-pointer list-none items-start gap-2 p-4" onClick={(e) => { if (sel.on) { e.preventDefault(); sel.toggle(l.id); } }}>
+              <details key={l.id} className="card !p-0" data-session={l.id} data-testid="history-card" open={sel.on ? false : openIds.has(l.id)}>
+                <summary className="flex list-none items-start gap-2 p-4" onClick={(e) => e.preventDefault()}>
                   {sel.on && <SelectBox checked={sel.ids.has(l.id)} onChange={() => sel.toggle(l.id)} label={`Select ${l.drill.title}`} />}
-                  <div className="min-w-0 flex-1">
+                  <SelectableArea className="min-w-0 flex-1" selectMode={sel.on} onOpen={() => { if (sel.on) sel.toggle(l.id); else toggleDetails(l.id); }}>
                     <div className="flex items-center justify-between gap-2 text-xs text-slate-500"><span>{prettyDate(l.date)}</span><span className="truncate">{l.topic}</span></div>
                     <p className="mt-1 font-medium">🎧 {l.drill.title}</p>
                     <div className="mt-1 flex flex-wrap items-center justify-between gap-2"><span className="muted text-xs">{l.accent} · {l.speed}x · {l.level}</span><ListenBadges s={l} /></div>
-                  </div>
+                  </SelectableArea>
+                  {!sel.on && <OpenToggle open={openIds.has(l.id)} onToggle={() => toggleDetails(l.id)} label="this drill" />}
                   {!sel.on && <TrashButton onClick={() => void deleteListens([l])} label="Delete this drill" className="-mr-2 -mt-2" />}
                 </summary>
                 <div className="space-y-2 border-t border-slate-200 p-4 text-sm dark:border-slate-800">
@@ -243,14 +249,14 @@ export default function History() {
       ) : tab === 'answers' ? (
         entries.length ? (
           <div className="space-y-2">
-            {entries.map((e) => <EntryRow key={e.id} e={e} open={open === e.id} sel={sel} onToggle={() => (sel.on ? sel.toggle(e.id) : setOpen(open === e.id ? null : e.id))} onDelete={() => void deleteAnswers([e])} />)}
+            {entries.map((e) => <EntryRow key={e.id} e={e} open={open === e.id} sel={sel} onToggle={() => { stopVoice(); if (sel.on) sel.toggle(e.id); else setOpen(open === e.id ? null : e.id); }} onDelete={() => void deleteAnswers([e])} />)}
           </div>
         ) : (
           <Empty icon="🗂️" title={state.entries.length ? 'No answers match your search' : 'No answers yet'} text="Your answers and upgrades will appear here." />
         )
       ) : chats.length ? (
         <div className="space-y-2">
-          {chats.map((it) => <ChatRow key={it.id} it={it} sel={sel} onDelete={() => void deleteChats([it])} />)}
+          {chats.map((it) => <ChatRow key={it.id} it={it} sel={sel} onDelete={() => void deleteChats([it])} open={openIds.has(it.id)} onToggleOpen={() => toggleDetails(it.id)} />)}
         </div>
       ) : (
         <Empty icon="💬" title="No chats yet" text="Your conversation practice will appear here." />
@@ -261,7 +267,7 @@ export default function History() {
 
 type ChatItem = { kind: 'chat'; id: string; createdAt: number; c: ChatSession } | { kind: 'partner'; id: string; createdAt: number; p: PartnerSession };
 
-function ChatRow({ it, sel, onDelete }: { it: ChatItem; sel: Selection; onDelete: () => void }) {
+function ChatRow({ it, sel, onDelete, open, onToggleOpen }: { it: ChatItem; sel: Selection; onDelete: () => void; open: boolean; onToggleOpen: () => void }) {
   const date = it.kind === 'chat' ? it.c.date : it.p.date;
   const label = it.kind === 'chat' ? it.c.topicName : it.p.kind === 'discord' ? '🎮 Discord group' : '🎭 Role-play';
   const title = it.kind === 'chat' ? it.c.question : it.p.title;
@@ -269,20 +275,22 @@ function ChatRow({ it, sel, onDelete }: { it: ChatItem; sel: Selection; onDelete
     ? `${it.c.messages.filter((m) => m.role === 'user').length} messages from you${it.c.feedback ? ' · feedback ✓' : ''}`
     : `${it.p.turns.filter((t) => t.role === 'user').length} turns from you${it.p.voiceOnly ? ' · 🎧 voice-only' : ''}${it.p.feedback ? ` · ${it.p.feedback.score}/10` : ''}`;
   return (
-    <details className="card !p-0" data-session={it.id} data-kind={it.kind} data-testid="history-card" open={sel.on ? false : undefined}>
-      <summary className="flex cursor-pointer list-none items-start gap-2 p-4" onClick={(e) => { if (sel.on) { e.preventDefault(); sel.toggle(it.id); } }}>
+    <details className="card !p-0" data-session={it.id} data-kind={it.kind} data-testid="history-card" open={sel.on ? false : open}>
+      <summary className="flex list-none items-start gap-2 p-4" onClick={(e) => e.preventDefault()}>
         {sel.on && <SelectBox checked={sel.ids.has(it.id)} onChange={() => sel.toggle(it.id)} label={`Select ${title}`} />}
-        <div className="min-w-0 flex-1">
+        <SelectableArea className="min-w-0 flex-1" selectMode={sel.on} onOpen={() => { if (sel.on) sel.toggle(it.id); else onToggleOpen(); }}>
           <div className="flex items-center justify-between gap-2 text-xs text-slate-500"><span>{prettyDate(date)}</span><span className="truncate">{label}</span></div>
           <p className="mt-1 break-words font-medium">{title}</p>
           <p className="muted text-xs">{sub}</p>
-        </div>
+        </SelectableArea>
+        {!sel.on && it.kind === 'chat' && <div className="mt-1.5 shrink-0"><AskAloudButton id={`chatlist:${it.c.id}`} question={it.c.question} auto={false} lead={false} repeat /></div>}
+        {!sel.on && <OpenToggle open={open} onToggle={onToggleOpen} label="this chat" />}
         {!sel.on && <TrashButton onClick={onDelete} label="Delete this chat" className="-mr-2 -mt-2" />}
       </summary>
       <div className="space-y-2 border-t border-slate-200 p-4 dark:border-slate-800">
         {it.kind === 'chat' ? (
           <>
-            <AskAloudButton id={`chat:${it.c.id}`} question={it.c.question} auto={false} />
+            <AskAloudButton id={`chat:${it.c.id}`} question={it.c.question} auto={false} repeat />
             {it.c.messages.map((m, i) => (
               <p key={i} className="text-sm"><b className={m.role === 'user' ? 'text-blue-600 dark:text-blue-300' : 'text-slate-500'}>{m.role === 'user' ? 'You' : 'Partner'}:</b> {m.text}</p>
             ))}
@@ -306,7 +314,8 @@ function EntryRow({ e, open, onToggle, sel, onDelete }: { e: Entry; open: boolea
     <div className="card flex !p-0" data-session={e.id} data-testid="history-card">
       {sel.on && <div className="pl-4 pt-4"><SelectBox checked={sel.ids.has(e.id)} onChange={() => sel.toggle(e.id)} label={`Select ${e.question}`} /></div>}
       <div className="min-w-0 flex-1">
-      <button onClick={onToggle} className="w-full p-4 text-left">
+      <div className="flex items-start">
+      <SelectableArea onOpen={onToggle} selectMode={sel.on} className="min-w-0 flex-1 p-4 text-left">
         <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
           <span>{prettyDate(e.date)}</span>
           <span className="flex items-center gap-2">
@@ -318,7 +327,9 @@ function EntryRow({ e, open, onToggle, sel, onDelete }: { e: Entry; open: boolea
         </div>
         <p className="mt-1 font-medium text-slate-900 dark:text-white">{e.question}</p>
         <p className="mt-1 line-clamp-2 text-sm text-slate-500 dark:text-slate-400">{e.answer || (e.builder ? 'Model answer built. Not tried yet.' : '')}</p>
-      </button>
+      </SelectableArea>
+      {!sel.on && <div className="flex shrink-0 items-center"><AskAloudButton id={`hist-answer:${e.id}`} question={e.question} auto={false} lead={false} repeat /><CopyButton text={e.question} /><OpenToggle open={open} onToggle={onToggle} label="this answer" /></div>}
+      </div>
       {open && !sel.on && (
         <div className="border-t border-slate-200 p-3 dark:border-slate-800 sm:p-4">
           <EntryDetail e={e} />
@@ -375,7 +386,7 @@ function DailyRow({ q, answers, open, onToggle, sel, onDelete }: { q: DailyQuest
     <div className="card !p-0" data-daily={q.id} data-session={q.id} data-testid="history-card">
       <div className="flex">
       {sel.on && <div className="pl-4 pt-4"><SelectBox checked={sel.ids.has(q.id)} onChange={() => sel.toggle(q.id)} label={`Select ${q.question}`} /></div>}
-      <button onClick={onToggle} className="min-w-0 flex-1 p-4 text-left" aria-expanded={open}>
+      <SelectableArea onOpen={onToggle} selectMode={sel.on} className="min-w-0 flex-1 p-4 text-left">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>{prettyDate(q.date)}</span>
           <span className="flex flex-wrap items-center gap-1.5">
@@ -388,12 +399,14 @@ function DailyRow({ q, answers, open, onToggle, sel, onDelete }: { q: DailyQuest
         <p className="mt-1 font-medium text-slate-900 dark:text-white">{q.question}</p>
         <p className="mt-1 line-clamp-2 text-sm text-slate-500 dark:text-slate-400">{last ? `You: ${last.answer}` : `Suggested: ${versions[versions.length - 1]?.answer || ''}`}</p>
         {last && fluencyLine(last) && <p className="mt-1 text-xs text-slate-400">{fluencyLine(last)}</p>}
-      </button>
+      </SelectableArea>
+      {!sel.on && <div className="flex shrink-0 items-center pt-2"><AskAloudButton id={`hist-daily:${q.id}`} question={q.question} auto={false} lead={false} repeat /><CopyButton text={q.question} /></div>}
+      {!sel.on && <OpenToggle open={open} onToggle={onToggle} label="this day" />}
       {!sel.on && <div className="pr-2 pt-2"><TrashButton onClick={onDelete} label="Delete this day" /></div>}
       </div>
       {open && !sel.on && (
         <div className="space-y-4 border-t border-slate-200 p-3 dark:border-slate-800 sm:p-4">
-          <AskAloudButton id={`history:${q.id}`} question={q.question} auto={false} />
+          <AskAloudButton id={`history:${q.id}`} question={q.question} auto={false} repeat />
           <div>
             <h3 className="mb-2 text-sm font-semibold">🎙️ Your answer{answers.length > 1 ? 's' : ''}</h3>
             {answers.length ? answers.map((e, i) => (
