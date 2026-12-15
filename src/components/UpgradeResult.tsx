@@ -30,7 +30,7 @@ export default function UpgradeResult({ entry, hideModel = false }: { entry: Ent
           <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500 dark:border-slate-700">🙈 Hidden while you practise. No peeking!</div>
         ) : (
           <>
-            <ListenPlayer text={up.natural} phrases={phraseTexts} />
+            <ListenPlayer text={up.natural} phrases={phraseTexts} question={entry.question} />
             {(up.structure.point || up.structure.reason) && (
               <div className="mt-4 space-y-2">
                 {PARTS.filter((p) => up.structure[p.key]).map((p) => (

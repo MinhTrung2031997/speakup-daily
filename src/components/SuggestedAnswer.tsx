@@ -160,6 +160,7 @@ export default function SuggestedAnswer({ q, onClose, autoStart = true, answered
         return (
           <div key={v.id} id={`sv-${v.id}`} data-version={i + 1} data-open="1" className="scroll-mt-20 space-y-3">
             <BuilderResult
+              question={q.question}
               entry={{ upgrade: { natural: v.answer, phrases: v.phrases }, builder: { qtype: v.qtype, slots: v.slots, picks: v.ideas, level: v.level, seconds: v.seconds, parts: v.parts, source: 'starters' } }}
               title={list.length > 1 ? `💡 Suggested answer V${i + 1}` : '💡 Suggested answer'}
               controls={controls}

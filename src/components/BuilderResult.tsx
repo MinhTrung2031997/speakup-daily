@@ -16,13 +16,16 @@ const COLORS = [
 
 /** Anything with a model answer + builder info (a builder Entry, or a daily question's suggested answer). */
 export interface BuilderView {
+  question?: string;
   upgrade?: { natural: string; phrases: PhraseItem[] };
   builder?: BuilderInfo;
 }
 
 /** A model answer: Listen player, labelled parts with the idea used for each, and savable phrases. */
-export default function BuilderResult({ entry, hidden = false, onSave, step, title = '🎧 Your model answer', controls, onIdea, busy = false }: {
+export default function BuilderResult({ entry, question, hidden = false, onSave, step, title = '🎧 Your model answer', controls, onIdea, busy = false }: {
   entry: BuilderView;
+  /** The question this answer belongs to (Q+A Listen). Defaults to entry.question. */
+  question?: string;
   hidden?: boolean;
   onSave?: (items: PhraseItem[]) => number;
   step?: number;
@@ -63,7 +66,7 @@ export default function BuilderResult({ entry, hidden = false, onSave, step, tit
           <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500 dark:border-slate-700">🙈 Hidden while you practise. No peeking!</div>
         ) : (
           <div className={busy ? 'pointer-events-none opacity-50 transition' : 'transition'}>
-            <ListenPlayer text={up.natural} phrases={up.phrases.map((p) => p.phrase)} />
+            <ListenPlayer text={up.natural} phrases={up.phrases.map((p) => p.phrase)} question={question ?? entry.question} />
             <div className="mt-4 space-y-2">
               {b.parts.map((p, i) => {
                 const slot = p.slot || b.slots[i] || `Part ${i + 1}`;

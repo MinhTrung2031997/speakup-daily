@@ -74,7 +74,7 @@ export default function DeepUpgradeCard({ up, question, hideModel, onShadow, onR
           <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500 dark:border-slate-700">🙈 Hidden while you practise. No peeking!</div>
         ) : (
           <>
-            <ListenPlayer text={up.answer} phrases={up.phrases.map((p) => p.phrase)} />
+            <ListenPlayer text={up.answer} phrases={up.phrases.map((p) => p.phrase)} question={question} />
             <div className="flex flex-wrap gap-2">
               <button className="btn-soft !py-1.5 text-sm" onClick={onShadow} data-testid="deep-shadow"><Icon name="headphones" className="h-4 w-4" /> Shadow it</button>
               <button className="btn-soft !py-1.5 text-sm" onClick={onReanswer} data-testid="deep-reanswer"><Icon name="mic" className="h-4 w-4" /> Re-answer out loud</button>

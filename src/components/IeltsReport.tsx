@@ -90,7 +90,7 @@ export default function IeltsReport({ session }: { session: IeltsSpeakingSession
           <h2 className="h-section">🚀 Your weakest answer at Band {session.targetBand}</h2>
           {e.weakestUpgrade.question && <p className="text-sm font-medium">Q: {e.weakestUpgrade.question}</p>}
           {e.weakestUpgrade.original && <p className="text-sm text-slate-500 line-through decoration-rose-400/60">{e.weakestUpgrade.original}</p>}
-          <ListenPlayer text={e.weakestUpgrade.upgraded} phrases={e.phrases.map((p) => p.phrase)} />
+          <ListenPlayer text={e.weakestUpgrade.upgraded} phrases={e.phrases.map((p) => p.phrase)} question={e.weakestUpgrade.question} />
           {e.weakestUpgrade.changes.length > 0 && (
             <ul className="space-y-1.5 text-sm">
               {e.weakestUpgrade.changes.map((c, i) => (

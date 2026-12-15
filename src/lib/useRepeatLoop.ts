@@ -37,7 +37,7 @@ export function useLoopRunner(playOnce: (from: number) => Promise<{ status: Once
   const playRef = useRef(playOnce);
   playRef.current = playOnce;
 
-  const stop = useCallback(() => { run.current++; active.current = false; gap.current.cancel(); stopVoice(); setLooping(false); }, []);
+  const stop = useCallback(() => { run.current++; active.current = false; gap.current.cancel(); cancelPauses(); stopVoice(); setLooping(false); }, []);
   // Another player started (or another card opened and stopped the voice): only one plays at a time.
   useEffect(() => onPlaybackStart(() => { if (active.current && !own.current) stop(); }), [stop]);
   useEffect(() => {
@@ -69,4 +69,17 @@ export function useLoopRunner(playOnce: (from: number) => Promise<{ status: Once
     return { status: run.current === id ? r.status : 'stopped', at: r.at };
   }, []);
   return { start, stop, looping, plays };
+}
+
+// Short pauses inside a play (the ~1 s between question and answer) end at once when any player stops.
+const pauseCancels = new Set<() => void>();
+function cancelPauses() { [...pauseCancels].forEach((f) => f()); }
+export function cancellableWaitShared(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    let off = () => {};
+    const done = () => { clearTimeout(t); pauseCancels.delete(done); off(); resolve(); };
+    const t = setTimeout(done, ms);
+    pauseCancels.add(done);
+    off = onPlaybackStart(() => done());
+  });
 }
